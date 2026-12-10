@@ -1,0 +1,32 @@
+# Ролик с талисманом «Слиток»: голос ElevenLabs по ссылкам из video/mascot/run.json → ветка mascot-out (дубли take1.mp3, take2.mp3).
+# Запуск — изменить video/mascot/run.json (число try) и сохранить.
+name: mascot
+on:
+  push:
+    branches: [main]
+    paths: ['video/mascot/run.json']
+  workflow_dispatch:
+concurrency: { group: mascot, cancel-in-progress: true }
+permissions:
+  contents: write
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Голос
+        run: |
+          mkdir -p out
+          python3 -c "
+          import json, urllib.request
+          r = json.load(open('video/mascot/run.json', encoding='utf-8'))
+          for i, u in enumerate(r.get('voice_urls') or []):
+              urllib.request.urlretrieve(u, f'out/take{i + 1}.mp3')
+          "
+          ls -la out
+      - name: В ветку mascot-out
+        run: |
+          cd out && git init -q -b mascot-out && git add -A
+          git -c user.name=trai-bot -c user.email=bot@trai-agent.com commit -qm "голос ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mascot-out

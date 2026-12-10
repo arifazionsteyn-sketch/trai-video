@@ -2,7 +2,7 @@
 // Что добавлено к эскизу: скруглённые фаски по краям, отражение тёмного «горизонта» в металле, шлифовка, клеймо в перспективе
 // на верхней грани (TRAI, проба, номер), гравировка на лицевой грани, глаза с веками и ободком гравировки, мягкое тёплое
 // свечение сзади и отражение на полу, ладони-узлы с нитями сети знака TRAI. Плюс поза «говорит» (рот открыт) — для озвучки.
-// slitok(pose, { id, w, h, mouth }) → строка <svg>; позы: point, wow, think, happy, worry, talk. mouth: 0…1 — насколько открыт рот (для речи).
+// slitok(pose, { id, w, h, mouth, lid }) → строка <svg>; позы: point, wow, think, happy, worry, talk. mouth: 0…1 — насколько открыт рот (для речи, в любой позе), lid: 0…1 — веки (моргание).
 
 const G = { hi: '#FFF6DE', a: '#F7E4AE', b: '#E8C77E', c: '#D2A858', d: '#B3873E', e: '#8C6428', f: '#5C3F15', g: '#3A260A' };
 const ENG = '#3E2909';
@@ -81,16 +81,21 @@ function mouthOpen(id, cx, cy, k) { // k 0…1 — для речи
     ${k > .35 ? `<ellipse cx="${cx}" cy="${cy + h * .95}" rx="${w * .45}" ry="${h * .28}" fill="#7A4E1C" opacity=".8"/>` : ''}
     <path d="M${cx - w + 1} ${cy + .8}Q${cx} ${cy + h * 1.5} ${cx + w - 1} ${cy + .8}" stroke="${G.hi}" stroke-opacity=".45" stroke-width="1" fill="none"/>`;
 }
-function face(id, pose, mouthK) {
-  const L = 100, R = 140, Y = 146;
+// Лицо = глаза (поза) + рот. o.mouth — число 0…1: рот «говорит» в любой позе (для ролика); o.lid 0…1 — моргание.
+function face(id, pose, mouthK, lid = 0) {
+  const L = 100, R = 140, Y = 146, talking = typeof mouthK === 'number' && pose !== 'talk';
+  const lidOf = base => Math.max(base, lid);
+  let eyes, mouth;
   switch (pose) {
-    case 'wow': return eye(id, L, Y - 3, 9.5, 12) + eye(id, R, Y - 3, 9.5, 12) + engLine('M90 125l16-3', 3) + engLine('M134 122l16 3', 3) + mouthOpen(id, 120, 172, .75);
-    case 'think': return eye(id, L, Y, 8, 9.5, { look: [-2.5, -2.5], lid: .45 }) + eye(id, R, Y, 8, 9.5, { look: [-2.5, -2.5], lid: .45 }) + engLine('M91 131l16-4', 3) + engLine('M134 131l14 1', 3) + engLine('M113 172h13', 3.2);
-    case 'happy': return smileEye(L, Y + 2, 9.5) + smileEye(R, Y + 2, 9.5) + engLine('M106 165q14 14 28 0', 3.8) + `<ellipse cx="86" cy="163" rx="7" ry="3.5" fill="#F0A070" opacity=".18"/><ellipse cx="154" cy="163" rx="7" ry="3.5" fill="#F0A070" opacity=".18"/>`;
-    case 'worry': return eye(id, L, Y + 2, 7.5, 9.5, { look: [0, 1.5], rot: 10 }) + eye(id, R, Y + 2, 7.5, 9.5, { look: [0, 1.5], rot: -10 }) + engLine('M90 136l16-6', 3) + engLine('M150 136l-16-6', 3) + engLine('M110 174q5-5 10 0t10 0', 3.2);
-    case 'talk': return eye(id, L, Y, 8, 10, { look: [1.5, 0] }) + eye(id, R, Y, 8, 10, { look: [1.5, 0] }) + mouthOpen(id, 120, 168, mouthK ?? .6);
-    default: return eye(id, L, Y, 8, 10, { look: [2.5, 0] }) + eye(id, R, Y, 8, 10, { look: [2.5, 0] }) + engLine('M111 167q9 6 18 0', 3.4);
+    case 'wow': eyes = eye(id, L, Y - 3, 9.5, 12, { lid: lidOf(0) }) + eye(id, R, Y - 3, 9.5, 12, { lid: lidOf(0) }) + engLine('M90 125l16-3', 3) + engLine('M134 122l16 3', 3); mouth = mouthOpen(id, 120, 172, .75); break;
+    case 'think': eyes = eye(id, L, Y, 8, 9.5, { look: [-2.5, -2.5], lid: lidOf(.45) }) + eye(id, R, Y, 8, 9.5, { look: [-2.5, -2.5], lid: lidOf(.45) }) + engLine('M91 131l16-4', 3) + engLine('M134 131l14 1', 3); mouth = engLine('M113 172h13', 3.2); break;
+    case 'happy': eyes = smileEye(L, Y + 2, 9.5) + smileEye(R, Y + 2, 9.5) + `<ellipse cx="86" cy="163" rx="7" ry="3.5" fill="#F0A070" opacity=".18"/><ellipse cx="154" cy="163" rx="7" ry="3.5" fill="#F0A070" opacity=".18"/>`; mouth = engLine('M106 165q14 14 28 0', 3.8); break;
+    case 'worry': eyes = eye(id, L, Y + 2, 7.5, 9.5, { look: [0, 1.5], rot: 10, lid: lidOf(0) }) + eye(id, R, Y + 2, 7.5, 9.5, { look: [0, 1.5], rot: -10, lid: lidOf(0) }) + engLine('M90 136l16-6', 3) + engLine('M150 136l-16-6', 3); mouth = engLine('M110 174q5-5 10 0t10 0', 3.2); break;
+    case 'talk': eyes = eye(id, L, Y, 8, 10, { look: [1.5, 0], lid: lidOf(0) }) + eye(id, R, Y, 8, 10, { look: [1.5, 0], lid: lidOf(0) }); mouth = mouthOpen(id, 120, 168, mouthK ?? .6); break;
+    default: eyes = eye(id, L, Y, 8, 10, { look: [2.5, 0], lid: lidOf(0) }) + eye(id, R, Y, 8, 10, { look: [2.5, 0], lid: lidOf(0) }); mouth = engLine('M111 167q9 6 18 0', 3.4);
   }
+  if (talking) mouth = mouthK < .06 ? mouth : mouthOpen(id, 120, pose === 'wow' ? 172 : 168, mouthK);
+  return eyes + mouth;
 }
 
 // ---------- ладони-узлы и нити сети ----------
@@ -120,7 +125,7 @@ export function slitok(pose, o = {}) {
   <path d="M50 224L190 224L180 250L60 250Z" fill="url(#${id}refl)" opacity="${lifted ? .25 : .45}"/>
   <ellipse cx="120" cy="226" rx="${lifted ? 58 : 70}" ry="6" fill="#000" opacity="${lifted ? .35 : .55}" filter="url(#${id}soft)"/>
   ${hands(id, p)}
-  <g transform="${POSE[p]}">${ingot(id)}${face(id, p, o.mouth)}</g>
+  <g transform="${POSE[p]}">${ingot(id)}${face(id, p, o.mouth, o.lid || 0)}</g>
   ${EXTRA[p]}
 </svg>`;
 }
