@@ -1,0 +1,473 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-Black.otf");font-weight:900}
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-Bold.otf");font-weight:700}
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-SemiBold.otf");font-weight:600}
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-Medium.otf");font-weight:500}
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-Regular.otf");font-weight:400}
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-Light.otf");font-weight:300}
+@font-face{font-family:"IN";src:url("../fonts/Inter-Regular.otf");font-weight:400}
+@font-face{font-family:"IN";src:url("../fonts/Inter-Medium.otf");font-weight:500}
+@font-face{font-family:"IN";src:url("../fonts/Inter-SemiBold.otf");font-weight:600}
+@font-face{font-family:"IN";src:url("../fonts/Inter-Bold.otf");font-weight:700}
+@font-face{font-family:"IN";src:url("../fonts/Inter-ExtraBold.otf");font-weight:800}
+@font-face{font-family:"MR";src:url("../fonts/Manrope.ttf");font-weight:200 800}
+html,body{margin:0;background:#000}
+canvas{display:block}
+</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script type="module">
+// TRAI — ролик с талисманом «Слиток»: голос ElevenLabs, Слиток говорит (рот по громкости голоса), моргает и меняет позы;
+// сверху фраза диктора по словам; в центре одна «вещь» на мысль; концовка — утверждённая (поиск trai-agent.com → знак TRAI).
+// render(t) рисует кадр в момент t без таймеров. Данные — window.JOB (job.json из mascot/build.py).
+import { slitok } from './slitok.js';
+const W = 1080, H = 1920, cv = document.getElementById('c'), x = cv.getContext('2d');
+const GOLD = '#D9B46A', GOLD_HI = '#FBEFC8', GOLD_LO = '#9C722E', TXT = '#F2F3F5', MUT = '#9AA0A9', MUTED = MUT, FAINT = '#646A73';
+const UP = '#22A06B', DOWN = '#E5484D', INK = '#15171C', INK2 = '#6B7079', CARD = '#FFFFFF', LINE = '#E8E9EC';
+const TINT = { gold: [214, 162, 74], blue: [56, 104, 232], violet: [104, 76, 224], green: [34, 150, 96], red: [196, 58, 70], teal: [30, 140, 150] };
+const ACC = { gold: '#F0C978', blue: '#4C9BFF', violet: '#9C8BFF', green: '#3DD68C', red: '#FF6B6B', teal: '#45D3D3' };
+const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const eo = p => 1 - Math.pow(1 - cl(p), 3);
+const eo5 = p => 1 - Math.pow(1 - cl(p), 5);
+const eio = p => { p = cl(p); return p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
+const eb = p => { p = cl(p); const c = 1.4; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+const seg = (t, a, d) => cl((t - a) / Math.max(1e-6, d));
+const rr = (px, py, w, h, r) => { x.beginPath(); x.roundRect(px, py, w, h, r); };
+const J = window.JOB;
+const LOC = { ru: 'ru-RU', en: 'en-US', uz: 'ru-RU' }[J.lang] || 'en-US';
+const num = (v, d = 0) => Number(v).toLocaleString(LOC, { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/ /g, ' ').replace(/-/g, '−');
+const TOTAL = J.total, OUT = J.outro;
+function fit(text, weight, fam, size, maxW, min = 24) { let s = size; for (; s > min; s -= 2) { x.font = `${weight} ${s}px ${fam}`; if (x.measureText(text).width <= maxW) break; } return s; }
+function wrap(text, maxW) { const out = []; let cur = ''; for (const w of String(text).split(/\s+/)) { const t = cur ? cur + ' ' + w : w; if (x.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out; }
+
+function bg(t) {
+  x.fillStyle = '#06070A'; x.fillRect(0, 0, W, H);
+  const [r, g, b] = tintAt(t), dx = Math.sin(t * 0.25) * 60, dy = Math.cos(t * 0.2) * 50;
+  const L = x.createRadialGradient(W * 0.66 + dx, H * 0.7 + dy, 30, W * 0.62 + dx, H * 0.66 + dy, 1150);
+  L.addColorStop(0, `rgba(${r},${g},${b},0.55)`); L.addColorStop(0.45, `rgba(${r},${g},${b},0.2)`); L.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = L; x.fillRect(0, 0, W, H);
+  const T = x.createRadialGradient(W * 0.2, H * 0.12, 10, W * 0.2, H * 0.12, 900); T.addColorStop(0, `rgba(${r},${g},${b},0.14)`); T.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = T; x.fillRect(0, 0, W, H);
+  const v = x.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, H * 0.8); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.55)'); x.fillStyle = v; x.fillRect(0, 0, W, H);
+  // лёгкое зерно — картинка не «пластиковая»
+  x.fillStyle = 'rgba(255,255,255,0.018)'; let s_ = Math.floor(t * 30) * 7919; const R = () => ((s_ = (s_ * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 900; i++) x.fillRect(R() * W, R() * H, 2, 2);
+}
+
+// ---------- Утверждённая концовка (без изменений) ----------
+function logo(cx, cy, s) {
+  x.save(); x.translate(cx - 152 * s, cy - 152 * s); x.scale(s, s); x.translate(-104, -112);
+  x.strokeStyle = '#B8913F'; x.lineWidth = 18; x.lineCap = 'round'; x.beginPath(); x.moveTo(150, 168); x.lineTo(362, 168); x.moveTo(256, 168); x.lineTo(256, 362); x.moveTo(150, 168); x.lineTo(256, 266); x.moveTo(362, 168); x.lineTo(256, 266); x.stroke();
+  const gr = x.createRadialGradient(220, 210, 10, 256, 266, 230); gr.addColorStop(0, GOLD_HI); gr.addColorStop(0.55, GOLD); gr.addColorStop(1, GOLD_LO); x.fillStyle = gr;
+  [[150, 168, 32], [362, 168, 32], [256, 168, 22], [256, 266, 22], [256, 362, 38]].forEach(([px, py, r]) => { x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); });
+  x.restore();
+}
+function wordmark(cx, cy, s) {
+  x.save(); x.translate(cx - 338 * s, cy - 99 * s); x.scale(s, s); x.translate(14, 12);
+  x.strokeStyle = '#EFE3C4'; x.lineWidth = 26; x.lineJoin = 'miter'; x.lineCap = 'butt';
+  x.beginPath(); x.moveTo(0, 13); x.lineTo(150, 13); x.moveTo(75, 13); x.lineTo(75, 196); x.stroke();
+  x.beginPath(); x.moveTo(222, 196); x.lineTo(222, 13); x.lineTo(300, 13); x.arc(300, 65, 52, -Math.PI / 2, Math.PI / 2); x.lineTo(222, 117); x.moveTo(292, 117); x.lineTo(354, 196); x.stroke();
+  x.beginPath(); x.moveTo(420, 196); x.lineTo(492, 13); x.lineTo(498, 13); x.lineTo(570, 196); x.moveTo(448, 132); x.lineTo(542, 132); x.stroke();
+  x.beginPath(); x.moveTo(652, 52); x.lineTo(652, 196); x.stroke();
+  const gr = x.createRadialGradient(645, 8, 2, 652, 15, 26); gr.addColorStop(0, GOLD_HI); gr.addColorStop(0.55, GOLD); gr.addColorStop(1, GOLD_LO); x.fillStyle = gr; x.beginPath(); x.arc(652, 15, 22, 0, 7); x.fill();
+  x.restore();
+}
+function sceneOutro(t) {
+  const a = OUT; if (t < a) return;
+  const url = 'trai-agent.com', typeA = a + 0.1, per = 0.06, typed = Math.max(0, Math.min(url.length, Math.floor((t - typeA) / per) + 1));
+  const press = typeA + url.length * per + 0.08, pin = eb(seg(t, a, 0.22)), shrink = eo(seg(t, press, 0.25));
+  const bw = 900 - shrink * 340, bh = 130 - shrink * 30, by = 900 - shrink * 30, barA = cl(pin) * (1 - eo(seg(t, press + 0.1, 0.22)));
+  if (barA > 0) {
+    x.save(); x.globalAlpha = barA; x.translate(W / 2, by); x.scale(0.9 + 0.1 * cl(pin), 0.9 + 0.1 * cl(pin));
+    x.shadowColor = 'rgba(217,180,106,0.35)'; x.shadowBlur = 50; x.fillStyle = 'rgba(22,24,30,0.98)'; rr(-bw / 2, -bh / 2, bw, bh, bh / 2); x.fill(); x.shadowBlur = 0;
+    x.strokeStyle = 'rgba(217,180,106,0.45)'; x.lineWidth = 3; x.stroke();
+    x.strokeStyle = MUTED; x.lineWidth = 6; x.beginPath(); x.arc(-bw / 2 + 70, -6, 20, 0, 7); x.stroke(); x.beginPath(); x.moveTo(-bw / 2 + 84, 8); x.lineTo(-bw / 2 + 100, 24); x.stroke();
+    x.font = '700 60px IN'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = TXT; const s = url.slice(0, t >= typeA ? typed : 0);
+    x.fillText(s, -bw / 2 + 130, 2);
+    const blink = Math.floor(t * 2.2) % 2 === 0 || (t > typeA && t < press);
+    if (blink && t < press) { const cw = x.measureText(s).width; x.fillStyle = GOLD; x.fillRect(-bw / 2 + 136 + cw, -34, 6, 68); }
+    x.restore(); x.textBaseline = 'alphabetic';
+  }
+  const lp = eb(seg(t, press + 0.12, 0.38));
+  if (lp > 0) {
+    x.save(); x.globalAlpha = cl(lp);
+    const glow = x.createRadialGradient(W / 2, 800, 10, W / 2, 800, 520); glow.addColorStop(0, `rgba(217,180,106,${0.22 * cl(lp)})`); glow.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = glow; x.fillRect(0, 300, W, 1000);
+    logo(W / 2, 760 - (1 - cl(lp)) * 30, 0.85 * (0.85 + 0.15 * lp)); wordmark(W / 2, 1000, 0.62); x.restore();
+    const tp = eo(seg(t, press + 0.32, 0.25)), tag = J.tagline || 'ИИ-агенты для торговли золотом';
+    x.save(); x.globalAlpha = tp; x.textAlign = 'center'; const ts = fit(tag, 600, 'IN', 40, 960); x.font = `600 ${ts}px IN`; x.fillStyle = TXT; x.fillText(tag, W / 2, 1160);
+    x.font = '700 44px IN'; x.fillStyle = GOLD; x.fillText('trai-agent.com', W / 2, 1240); x.restore();
+  }
+}
+
+// ---------- Слиток: картинки поз заранее (поза × рот × веки), рисуются на холст ----------
+const POSES = ['point', 'wow', 'think', 'happy', 'talk'];
+const ML = [null, 0, .15, .3, .45, .6, .75, .9];
+const LIDS = [0, .55, 1];
+const IMG = {};
+const mascotWait = Promise.all(POSES.flatMap(p => ML.flatMap((m, mi) => LIDS.map((l, li) => new Promise(res => {
+  if (p === 'happy' && li) return res();
+  const im = new Image(); im.onload = () => { IMG[`${p}|${mi}|${li}`] = im; res(); }; im.onerror = () => res();
+  im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(slitok(p, { id: 'm', w: 720, h: 840, mouth: m === null ? undefined : m, lid: l }));
+})))));
+
+const T = J.T || {}, tt = k => T[k] ?? 0;
+const ENDV = J.speech_end || OUT - 0.6;
+const GA = '#F7E4AE', GB = '#E8C77E', GC = '#D2A858', GD = '#B3873E', GE = '#8C6428', GHI = '#FFF6DE';
+
+function tintAt(t) {
+  const g = TINT.gold, b = TINT.blue;
+  const p = eio(seg(t, tt('hochesh') - 0.3, 0.7)) * (1 - eio(seg(t, tt('napishi') - 0.3, 0.7)));
+  return g.map((v, k) => Math.round(v + (b[k] - v) * p * 0.7));
+}
+
+const POSE_TL = [[0, 'think'], [tt('istoriyu') - 0.1, 'talk'], [tt('n220') - 0.05, 'wow'], [tt('zvuchit'), 'point'], [tt('no'), 'talk'], [tt('kub') - 0.05, 'point'],
+  [tt('m22') - 0.05, 'wow'], [tt('primerno'), 'point'], [tt('vse2'), 'wow'], [tt('poetomu'), 'talk'], [tt('malo'), 'think'], [tt('hotyat'), 'happy'],
+  [tt('hochesh'), 'talk'], [tt('agenty'), 'point'], [tt('napishi'), 'talk'], [tt('agent'), 'happy']];
+const BLINKS = [1.3, 4.7, 8.3, 11.6, 14.9, 18.2, 21.3, 24.6, 27.4, 30.2];
+function mascot(t) {
+  const fa = 1 - eo(seg(t, OUT - 0.05, 0.3)); if (fa <= 0) return;
+  let pose = 'think', pc = 0; for (const [a, p] of POSE_TL) if (t >= a) { pose = p; pc = a; }
+  const fi = Math.min(J.mouth.length - 1, Math.max(0, Math.round(t * 30))), m = J.mouth[fi] || 0;
+  let mi = m > 0.06 ? 2 + Math.round(cl((m - 0.06) / 0.9) * 5) : (pose === 'talk' ? 1 : 0);
+  if (pose === 'happy' && mi === 1) mi = 0;
+  let lid = 0; for (const b of BLINKS) { const q = seg(t, b, 0.2); if (q > 0 && q < 1) lid = Math.max(lid, 1 - Math.abs(q * 2 - 1)); }
+  const li = pose === 'happy' ? 0 : lid > 0.7 ? 2 : lid > 0.25 ? 1 : 0;
+  const im = IMG[`${pose}|${mi}|${li}`] || IMG[`${pose}|0|0`] || IMG[`talk|1|0`]; if (!im) return;
+  // где стоит: в начале крупно по центру, потом внизу слева (рядом со сценой)
+  const mv = eio(seg(t, tt('okolo') - 0.55, 0.65));
+  const cx = 540 + (255 - 540) * mv, cy = 1080 + (1590 - 1080) * mv, s = (2.45 + (1.58 - 2.45) * mv) * (0.86 + 0.14 * eo(seg(t, 0, 0.5)));
+  const bob = Math.sin(t * 2.0) * 5 * s / 1.58, br = Math.sin(t * 2.6) * 0.012;
+  const bump = Math.sin(Math.PI * seg(t, pc, 0.28)) * (pc > 0 ? 1 : 0);
+  const sx = s * (1 + 0.035 * bump - br * 0.5), sy = s * (1 - 0.035 * bump + br);
+  x.save(); x.globalAlpha = fa * cl(seg(t, 0, 0.35) * 1.4);
+  x.translate(cx, cy + bob + 76 * s); x.scale(sx / s, sy / s); x.translate(0, -76 * s);
+  x.drawImage(im, -120 * s, -150 * s, 240 * s, 280 * s); x.restore();
+}
+
+// ---------- Фраза сверху: по словам, главные слова — золотом ----------
+const LEAD = 0.08;
+function phrase(t) {
+  if (t >= OUT) return;
+  const S = J.subs || [];
+  for (let si = 0; si < S.length; si++) {
+    const s = S[si], st = s.w[0][1] - LEAD, nx = S[si + 1], lastW = s.w.at(-1)[1];
+    const end = nx ? Math.min(nx.w[0][1] - LEAD, lastW + 1.8) : Math.min(OUT - 0.1, lastW + 1.2);
+    if (t < st - 0.01 || t >= end + 0.3) continue;
+    const out = seg(t, end, 0.3), keys = new Set(s.keys || []);
+    const size = 66, sp = 19, maxW = 920; x.textBaseline = 'alphabetic';
+    const rows = [[]]; let w = 0;
+    s.w.forEach(([wd], i) => { x.font = `${keys.has(i) ? 700 : 600} ${size}px MR`; const ww = x.measureText(wd).width; if (w + ww > maxW && rows.at(-1).length) { rows.push([]); w = 0; } rows.at(-1).push({ wd, i, ww }); w += ww + sp; });
+    rows.slice(0, 3).forEach((rw, ri) => {
+      const tw = rw.reduce((q, o) => q + o.ww, 0) + sp * (rw.length - 1); let cx = W / 2 - tw / 2; const cy = 300 + ri * 84;
+      for (const o of rw) {
+        const p = eo(seg(t, s.w[o.i][1] - LEAD, 0.32)); if (p <= 0) { cx += o.ww + sp; continue; }
+        const bl = (1 - p) * 16 + out * 18;
+        x.save(); x.globalAlpha = cl(p * 1.2) * (1 - out); if (bl > 0.3) x.filter = `blur(${bl.toFixed(1)}px)`;
+        x.font = `${keys.has(o.i) ? 700 : 600} ${size}px MR`; x.fillStyle = keys.has(o.i) ? ACC.gold : '#FFFFFF'; x.textAlign = 'left';
+        x.shadowColor = 'rgba(0,0,0,0.5)'; x.shadowBlur = 18;
+        x.fillText(o.wd, cx, cy + (1 - p) * 14 - out * 10); x.restore();
+        cx += o.ww + sp;
+      }
+    });
+  }
+}
+
+// ---------- Слиток-кирпичик (маленький, для горы) ----------
+function bar(cx, cy, w, a = 1, glow = 0) {
+  if (a <= 0) return;
+  const h = w * 0.34, tw = w * 0.39, th = h * 0.55, tw2 = w * 0.3;
+  x.save(); x.globalAlpha *= a;
+  if (glow > 0) { x.shadowColor = `rgba(255,214,130,${0.9 * glow})`; x.shadowBlur = 30 * glow; }
+  let g = x.createLinearGradient(0, cy - h, 0, cy); g.addColorStop(0, GA); g.addColorStop(.42, GC); g.addColorStop(.55, GE); g.addColorStop(.62, GC); g.addColorStop(1, GB);
+  x.fillStyle = g; x.beginPath(); x.moveTo(cx - w / 2, cy); x.lineTo(cx + w / 2, cy); x.lineTo(cx + tw, cy - h); x.lineTo(cx - tw, cy - h); x.closePath(); x.fill();
+  x.shadowBlur = 0;
+  g = x.createLinearGradient(0, cy - h - th, 0, cy - h); g.addColorStop(0, GHI); g.addColorStop(1, GB);
+  x.fillStyle = g; x.beginPath(); x.moveTo(cx - tw, cy - h); x.lineTo(cx + tw, cy - h); x.lineTo(cx + tw2, cy - h - th); x.lineTo(cx - tw2, cy - h - th); x.closePath(); x.fill();
+  x.strokeStyle = 'rgba(255,250,235,0.85)'; x.lineWidth = Math.max(1, w * 0.014); x.beginPath(); x.moveTo(cx - tw, cy - h); x.lineTo(cx + tw, cy - h); x.stroke();
+  if (glow > 0) { x.globalCompositeOperation = 'lighter'; x.globalAlpha *= glow * 0.5; x.fillStyle = '#FFD98A'; x.beginPath(); x.moveTo(cx - w / 2, cy); x.lineTo(cx + w / 2, cy); x.lineTo(cx + tw2, cy - h - th); x.lineTo(cx - tw2, cy - h - th); x.closePath(); x.fill(); }
+  x.restore();
+}
+function sparkle(cx, cy, r, a) {
+  if (a <= 0) return; x.save(); x.globalAlpha *= a; x.fillStyle = GHI; x.beginPath();
+  x.moveTo(cx, cy - r); x.quadraticCurveTo(cx, cy, cx + r, cy); x.quadraticCurveTo(cx, cy, cx, cy + r); x.quadraticCurveTo(cx, cy, cx - r, cy); x.quadraticCurveTo(cx, cy, cx, cy - r); x.fill(); x.restore();
+}
+
+// ---------- 0. Вопрос: вокруг Слитка кружат слитки ----------
+function sceneHook(t) {
+  const a = cl(seg(t, tt('dumaesh') + 0.5, 0.5)) * (1 - eo(seg(t, tt('okolo') - 0.6, 0.45)));
+  if (a <= 0) return;
+  for (let i = 0; i < 9; i++) {
+    const ang = t * 0.55 + i * Math.PI * 2 / 9, rx = 430, ry = 120, px = 540 + Math.cos(ang) * rx, py = 1110 + Math.sin(ang) * ry;
+    const front = Math.sin(ang) > 0, p = eb(seg(t, tt('dumaesh') + 0.5 + i * 0.07, 0.4));
+    if (front) continue;
+    bar(px, py - 20, 74 * (0.8 + 0.2 * p), a * p * 0.85);
+  }
+}
+function sceneHookFront(t) {
+  const a = cl(seg(t, tt('dumaesh') + 0.5, 0.5)) * (1 - eo(seg(t, tt('okolo') - 0.6, 0.45)));
+  if (a <= 0) return;
+  for (let i = 0; i < 9; i++) {
+    const ang = t * 0.55 + i * Math.PI * 2 / 9, px = 540 + Math.cos(ang) * 430, py = 1110 + Math.sin(ang) * 120;
+    if (Math.sin(ang) <= 0) continue;
+    const p = eb(seg(t, tt('dumaesh') + 0.5 + i * 0.07, 0.4));
+    bar(px, py - 20, 86 * (0.8 + 0.2 * p), a * p);
+  }
+  // знак вопроса — тихо, над головой
+  const q = eb(seg(t, tt('istoriyu'), 0.4)) * (1 - eo(seg(t, tt('okolo') - 0.6, 0.4)));
+  if (q > 0) { x.save(); x.globalAlpha = cl(q); x.font = '800 150px ID'; x.textAlign = 'center'; x.fillStyle = ACC.gold; x.shadowColor = 'rgba(240,201,120,0.5)'; x.shadowBlur = 40; x.fillText('?', 830 + Math.sin(t * 2) * 6, 700 - (1 - q) * 40); x.restore(); }
+}
+
+// ---------- 1. Число: 220 000 тонн ----------
+function sceneNum(t) {
+  const a0 = tt('okolo') - 0.1, a = eo(seg(t, a0, 0.4)) * (1 - eo(seg(t, tt('zvuchit') - 0.25, 0.35)));
+  if (a <= 0) return;
+  const c = eo(seg(t, tt('n220') - 0.1, 0.6)), v = Math.round(220000 * c / 1000) * 1000;
+  x.save(); x.globalAlpha = a; x.textAlign = 'center';
+  const glow = x.createRadialGradient(540, 900, 20, 540, 900, 520); glow.addColorStop(0, 'rgba(217,180,106,0.22)'); glow.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = glow; x.fillRect(0, 400, W, 1000);
+    const k = 1 + 0.06 * Math.sin(Math.PI * seg(t, tt('tonn'), 0.3));
+  x.save(); x.translate(540, 950); x.scale(k, k);
+  x.font = '800 210px ID'; const g = x.createLinearGradient(0, -170, 0, 10); g.addColorStop(0, GHI); g.addColorStop(.5, GB); g.addColorStop(1, GD);
+  x.fillStyle = g; x.shadowColor = 'rgba(240,201,120,0.35)'; x.shadowBlur = 50; x.fillText(num(v), 0, 0); x.restore();
+  const tp = eo(seg(t, tt('tonn') - 0.1, 0.35)); x.globalAlpha = a * tp; x.font = '700 78px MR'; x.fillStyle = TXT; x.fillText('тонн золота', 540, 1080 + (1 - tp) * 20);
+  for (let i = 0; i < 7; i++) { const sp = seg(t, tt('n220') + 0.2 + i * 0.18, 0.9); sparkle(170 + ((i * 173) % 740), 700 + ((i * 97) % 420), 16 + (i % 3) * 8, Math.sin(Math.PI * sp) * 0.9); }
+  x.restore();
+}
+
+// ---------- 2–6. Гора → куб → дом → город ----------
+const ROWS = 7, BW = 104, BS = 108, BH = BW * 0.34, BASE = 1290;
+const BARS = []; for (let r = 0; r < ROWS; r++) for (let i = 0; i < ROWS - r; i++) BARS.push({ r, i, x: 540 + (i - (ROWS - r - 1) / 2) * BS, y: BASE - r * (BH * 1.32) });
+const CUBE = { cx: 560, cy: 1050 };
+function cubeState(t) {
+  // центр и размер ребра куба по времени
+  let cx = 560, cy = 1060, e = 230;
+  const toHouse = eio(seg(t, tt('primerno') - 0.2, 0.7)); cx += (330 - cx) * toHouse; cy += (1050 - cy) * toHouse; e += (260 - e) * toHouse;
+  const toWant = eio(seg(t, tt('poetomu') - 0.15, 0.7)); cx += (540 - cx) * toWant; cy += (1060 - cy) * toWant; e += (190 - e) * toWant;
+  const small = eio(seg(t, tt('malo') - 0.05, 0.45)); e += (140 - e) * small;
+  return { cx, cy, e };
+}
+function cube(cx, cy, e, a, t) {
+  if (a <= 0) return;
+  const dx = e * 0.866, dy = e * 0.5;
+  const P = { T: [cx, cy - e], UR: [cx + dx, cy - dy], LR: [cx + dx, cy + dy], B: [cx, cy + e], LL: [cx - dx, cy + dy], UL: [cx - dx, cy - dy], C: [cx, cy] };
+  const poly = (pts, fill) => { x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(...P[p]) : x.moveTo(...P[p])); x.closePath(); x.fillStyle = fill; x.fill(); };
+  x.save(); x.globalAlpha *= a;
+  x.save(); x.translate(cx, cy + e + 6); x.scale(1, 0.28); const sh = x.createRadialGradient(0, 0, 4, 0, 0, e * 1.3); sh.addColorStop(0, 'rgba(0,0,0,0.6)'); sh.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = sh; x.beginPath(); x.arc(0, 0, e * 1.3, 0, 7); x.fill(); x.restore();
+  const halo = x.createRadialGradient(cx, cy, e * 0.3, cx, cy, e * 2.2); halo.addColorStop(0, 'rgba(240,201,120,0.20)'); halo.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = halo; x.fillRect(cx - e * 2.2, cy - e * 2.2, e * 4.4, e * 4.4);
+  let g = x.createLinearGradient(P.UL[0], P.T[1], P.UR[0], P.C[1]); g.addColorStop(0, GHI); g.addColorStop(.6, GA); g.addColorStop(1, GB); poly(['T', 'UR', 'C', 'UL'], g);
+  g = x.createLinearGradient(P.UL[0], P.UL[1], P.C[0], P.B[1]); g.addColorStop(0, GB); g.addColorStop(.55, GC); g.addColorStop(1, GD); poly(['UL', 'C', 'B', 'LL'], g);
+  g = x.createLinearGradient(P.C[0], P.C[1], P.LR[0], P.LR[1]); g.addColorStop(0, GD); g.addColorStop(.6, GE); g.addColorStop(1, '#6B4A1A'); poly(['C', 'UR', 'LR', 'B'], g);
+  // блик проходит по граням
+  const sw = seg(t, tt('kub') + 0.25, 0.9) + seg(t, tt('vse2'), 0.9) * 0 ;
+  if (sw > 0 && sw < 1) {
+    x.save(); x.beginPath(); ['T', 'UR', 'LR', 'B', 'LL', 'UL'].forEach((p, i) => i ? x.lineTo(...P[p]) : x.moveTo(...P[p])); x.closePath(); x.clip();
+    const sx = cx - e * 1.6 + sw * e * 3.2; const sg = x.createLinearGradient(sx - 60, 0, sx + 60, 0); sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(.5, 'rgba(255,255,255,0.45)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = sg; x.save(); x.translate(sx, cy); x.rotate(-0.35); x.fillRect(-60, -e * 2, 120, e * 4); x.restore(); x.restore();
+  }
+  x.strokeStyle = 'rgba(255,248,226,0.75)'; x.lineWidth = 2; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(...P.UL); x.lineTo(...P.C); x.lineTo(...P.UR); x.moveTo(...P.C); x.lineTo(...P.B); x.stroke();
+  x.strokeStyle = 'rgba(255,248,226,0.35)'; x.beginPath(); ['T', 'UR', 'LR', 'B', 'LL', 'UL'].forEach((p, i) => i ? x.lineTo(...P[p]) : x.moveTo(...P[p])); x.closePath(); x.stroke();
+  // «сторона»: ребро подсвечивается
+  const ed = Math.sin(Math.PI * seg(t, tt('storona') - 0.05, 0.9));
+  if (ed > 0) { x.strokeStyle = `rgba(255,236,180,${ed})`; x.lineWidth = 6; x.shadowColor = '#FFE2A0'; x.shadowBlur = 24; x.beginPath(); x.moveTo(...P.UR); x.lineTo(...P.LR); x.stroke(); x.shadowBlur = 0; }
+  x.restore();
+  return P;
+}
+function dimLine(x0, y0, y1, label, a, k = 1) {
+  if (a <= 0) return; x.save(); x.globalAlpha *= a; x.strokeStyle = GA; x.fillStyle = GA; x.lineWidth = 3;
+  const ym = y0 + (y1 - y0) * eo(k); x.beginPath(); x.moveTo(x0, y0); x.lineTo(x0, ym); x.stroke();
+  x.beginPath(); x.moveTo(x0 - 16, y0); x.lineTo(x0 + 16, y0); x.stroke(); if (k >= 1) { x.beginPath(); x.moveTo(x0 - 16, y1); x.lineTo(x0 + 16, y1); x.stroke(); }
+  x.restore();
+}
+function building(bx, base, bw, bh, floors, lit, a, col = '#1A1F2B', winCol = '#FFD98A') {
+  if (a <= 0) return; x.save(); x.globalAlpha *= a;
+  x.fillStyle = col; rr(bx, base - bh, bw, bh, 6); x.fill();
+  x.strokeStyle = 'rgba(255,255,255,0.08)'; x.lineWidth = 2; x.stroke();
+  const fh = bh / floors, cols = Math.max(2, Math.round(bw / 58)), ww = bw / cols;
+  for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
+    const on = typeof lit === 'function' ? lit(f, c) : lit;
+    x.fillStyle = on > 0 ? `rgba(255,217,138,${0.18 + 0.72 * on})` : 'rgba(255,255,255,0.06)';
+    rr(bx + c * ww + ww * 0.22, base - (f + 1) * fh + fh * 0.28, ww * 0.56, fh * 0.44, 3); x.fill();
+  }
+  x.restore();
+}
+const CITY = [[-330, 160, 1.5, 9], [-150, 190, 0.9, 6], [900, 150, 1.25, 8], [1070, 170, 0.75, 5], [1260, 150, 1.4, 9], [-500, 150, 1.05, 7]];
+function chip(cx, cy, text, a, col = GOLD, s = 1) {
+  if (a <= 0) return; x.save(); x.globalAlpha *= a; x.translate(cx, cy); x.scale(s, s); x.font = '700 40px IN'; const w = x.measureText(text).width + 56;
+  x.fillStyle = 'rgba(20,22,28,0.92)'; rr(-w / 2, -36, w, 72, 36); x.fill(); x.strokeStyle = 'rgba(217,180,106,0.55)'; x.lineWidth = 2; x.stroke();
+  x.fillStyle = col; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 0, 1); x.textBaseline = 'alphabetic'; x.restore();
+}
+function sceneGold(t) {
+  const endAll = tt('hochesh') - 0.15; if (t < tt('zvuchit') - 0.2 || t > endAll + 0.5) return;
+  const fadeAll = 1 - eo(seg(t, endAll, 0.4));
+  // камера: на словах «всё золото мира» — отъезд, город вокруг
+  const zo = eio(seg(t, tt('vse2') - 0.1, 0.9)) * (1 - eio(seg(t, tt('poetomu') - 0.15, 0.7)));
+  const z = 1 - 0.36 * zo;
+  x.save(); x.translate(540, 1150); x.scale(z, z); x.translate(-540, -1150 + 40 * zo);
+  // гора: слитки падают сверху по одному, на «сплавить» стекаются в центр и плавятся
+  const s0 = tt('zvuchit') - 0.05, s1 = tt('gora') + 0.2, melt = tt('splav') - 0.05, kub = tt('kub');
+  const cs = cubeState(t);
+  if (t < kub + 0.3) {
+    BARS.forEach((b, k) => {
+      const d0 = s0 + (s1 - s0) * k / BARS.length, p = seg(t, d0, 0.32); if (p <= 0) return;
+      const dy = -280 * (1 - eb(p)), m = eio(seg(t, melt + (b.r * 0.04 + Math.abs(b.i - (ROWS - b.r - 1) / 2) * 0.05), 0.8));
+      const px = b.x + (cs.cx - b.x) * m, py = (b.y + dy) + (cs.cy + 60 - b.y) * m;
+      bar(px, py, BW * (1 - 0.55 * m), cl(p * 3) * (1 - seg(t, kub - 0.15, 0.3)), m);
+    });
+    // расплав: светящаяся капля
+    const bl = seg(t, melt + 0.6, 0.4) * (1 - seg(t, kub - 0.05, 0.3));
+    if (bl > 0) {
+      const r = 120 + 25 * Math.sin(t * 9); x.save(); x.globalAlpha = bl; const g = x.createRadialGradient(cs.cx, cs.cy + 40, 10, cs.cx, cs.cy + 40, r * 1.6);
+      g.addColorStop(0, '#FFF3C8'); g.addColorStop(.35, '#F3C76E'); g.addColorStop(.7, 'rgba(214,150,60,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g;
+      x.beginPath(); x.ellipse(cs.cx, cs.cy + 40, r * 1.6, r * 1.1, 0, 0, 7); x.fill(); x.restore();
+    }
+  }
+  // город: появляется на «размером», куб — один из домов
+  const cityA = eo(seg(t, tt('razmerom') - 0.3, 0.6)) * (1 - eo(seg(t, tt('poetomu') - 0.2, 0.45)));
+  const base = cs.cy + cs.e * 0.5;
+  if (cityA > 0) {
+    x.save(); x.globalAlpha = cityA; x.strokeStyle = 'rgba(255,255,255,0.12)'; x.lineWidth = 3; x.beginPath(); x.moveTo(-700, base + 2); x.lineTo(1800, base + 2); x.stroke(); x.restore();
+    CITY.forEach(([bx, bw, hk, fl], i) => { const p = eb(seg(t, tt('razmerom') - 0.2 + i * 0.08, 0.45)); building(bx, base, bw, cs.e * hk * cl(p), fl, (f, c) => ((f * 7 + c * 3 + i) % 5 === 0 ? 0.8 : (f + c + i) % 3 === 0 ? 0.35 : 0), cityA * cl(p * 2), '#161B26'); });
+  }
+  // дом в 7 этажей рядом с кубом: такой же высоты
+  const hA = eo(seg(t, tt('primerno') - 0.05, 0.5)) * (1 - eo(seg(t, tt('poetomu') - 0.2, 0.45)));
+  if (hA > 0) {
+    const hb = 640, hw = 240, he = cs.e, grow = eb(seg(t, tt('primerno'), 0.55));
+    building(hb, base, hw, he * cl(grow), 7, (f) => cl((t - (tt('etazh') - 0.1) - f * 0.12) / 0.15), hA, '#1E2433');
+    const pulse = Math.sin(Math.PI * seg(t, tt('obych') - 0.05, 0.6));
+    if (pulse > 0) { x.save(); x.globalAlpha = hA * pulse; x.strokeStyle = GA; x.lineWidth = 4; rr(hb - 8, base - he - 8, hw + 16, he + 16, 10); x.stroke(); x.restore(); }
+    const lp = eo(seg(t, tt('etazh') + 0.2, 0.4)) * (1 - zo);
+    chip(hb + hw / 2, base - he - 70, '7 этажей', hA * lp, TXT);
+    // равная высота: пунктир по верху и низу
+    const dl = eo(seg(t, tt('dom1') - 0.1, 0.5)) * (1 - zo);
+    if (dl > 0) { x.save(); x.globalAlpha = hA * dl * 0.8; x.setLineDash([10, 10]); x.strokeStyle = GA; x.lineWidth = 2; x.beginPath(); x.moveTo(cs.cx + cs.e * 0.866, base - cs.e); x.lineTo(hb + hw + 20, base - cs.e); x.stroke(); x.restore(); }
+  }
+  // куб
+  if (t >= kub - 0.15) {
+    const ap = eb(seg(t, kub - 0.12, 0.5)), sc = 0.35 + 0.65 * ap;
+    cube(cs.cx, cs.cy, cs.e * sc, cl(ap * 2), t);
+    // «22 метра»
+    const m = seg(t, tt('m22') - 0.1, 0.5), dimA = eo(m) * (1 - eo(seg(t, tt('vse2') - 0.1, 0.4))) * (1 - 0);
+    const x0 = cs.cx + cs.e * 0.866 + 44, y0 = cs.cy + cs.e * 0.5, y1 = cs.cy - cs.e * 0.5;
+    if (dimA > 0 && t < tt('poetomu')) {
+      dimLine(x0, y0, y1, '', dimA, cl(m * 1.4));
+      const v = Math.round(22 * eo(seg(t, tt('m22') - 0.05, 0.45)));
+      const inHouse = eio(seg(t, tt('primerno') - 0.2, 0.7));
+      x.save(); x.globalAlpha = dimA; x.font = '800 92px ID'; x.textAlign = inHouse > 0.5 ? 'center' : 'left'; x.fillStyle = GA; x.shadowColor = 'rgba(240,201,120,0.4)'; x.shadowBlur = 30;
+      const lx = inHouse > 0.5 ? cs.cx : x0 + 30, ly = inHouse > 0.5 ? cs.cy - cs.e - 50 : (y0 + y1) / 2 + 32;
+      x.fillText(`${v} м`, lx, ly); x.restore();
+    }
+    const wl = eo(seg(t, tt('mira') - 0.2, 0.4)) * (1 - eo(seg(t, tt('poetomu') - 0.2, 0.4)));
+    chip(cs.cx, cs.cy - cs.e - 70 / z, 'всё золото мира', wl, GOLD, 1.15 / z);
+  }
+  // «ценится высоко»: линия цены растёт за кубом; «хотят все»: люди тянутся к кубу
+  const wantA = eo(seg(t, tt('poetomu') - 0.1, 0.5));
+  if (wantA > 0) {
+    const lp = eio(seg(t, tt('tsenitsya') - 0.1, 1.1));
+    if (lp > 0) {
+      x.save(); x.globalAlpha = wantA * 0.9; x.strokeStyle = GA; x.lineWidth = 5; x.lineJoin = 'round'; x.shadowColor = 'rgba(240,201,120,0.6)'; x.shadowBlur = 16;
+      x.beginPath(); let hx = 0, hy = 0; const N = 40;
+      for (let i = 0; i <= N * lp; i++) { const u = i / N, px = 120 + u * 840, py = 1330 - u * 560 - Math.sin(u * 19) * 26 - Math.sin(u * 7.3) * 18; i ? x.lineTo(px, py) : x.moveTo(px, py); hx = px; hy = py; }
+      x.stroke(); x.shadowBlur = 0; x.fillStyle = GHI; x.beginPath(); x.arc(hx, hy, 9, 0, 7); x.fill(); x.restore();
+    }
+    const pp = seg(t, tt('hotyat') - 0.1, 1.2);
+    if (pp > 0) {
+      for (let i = 0; i < 42; i++) {
+        const ang = i * 2.399 + 0.3, r0 = 900, r1 = cs.e * 1.5 + 70 + (i % 3) * 34, d = cl((pp - (i % 7) * 0.04) / 0.8), r = r0 + (r1 - r0) * eo(d);
+        const px = cs.cx + Math.cos(ang) * r, py = cs.cy + 40 + Math.sin(ang) * r * 0.62; if (d <= 0) continue;
+        x.save(); x.globalAlpha = wantA * cl(d * 2) * 0.85; x.fillStyle = '#C9D1E0'; x.beginPath(); x.arc(px, py - 14, 9, 0, 7); x.fill(); rr(px - 11, py - 2, 22, 26, 10); x.fill(); x.restore();
+      }
+      const ring = seg(t, tt('vse3'), 0.8); if (ring > 0 && ring < 1) { x.save(); x.globalAlpha = (1 - ring) * 0.7; x.strokeStyle = GA; x.lineWidth = 4; x.beginPath(); x.ellipse(cs.cx, cs.cy + 40, cs.e * (1.2 + ring * 1.6), cs.e * (0.75 + ring), 0, 0, 7); x.stroke(); x.restore(); }
+    }
+  }
+  x.restore();
+  void fadeAll;
+}
+
+// ---------- 7. ИИ-агенты следят за золотом ----------
+const CANDLES = (() => { let p = 100, s = 7; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); const out = [];
+  for (let i = 0; i < 30; i++) { const o = p, c = p + (R() - 0.42) * 6 + Math.sin(i / 4) * 1.4, h = Math.max(o, c) + R() * 2.5, l = Math.min(o, c) - R() * 2.5; out.push({ o, c, h, l }); p = c; } return out; })();
+function sceneAgents(t) {
+  const a0 = tt('hochesh') - 0.15, a = eo(seg(t, a0, 0.45)) * (1 - eo(seg(t, tt('napishi') - 0.25, 0.35)));
+  if (a <= 0) return;
+  const cx0 = 110, cy0 = 720, cw = 860, ch = 560, k = 0.94 + 0.06 * eo(seg(t, a0, 0.45));
+  x.save(); x.globalAlpha = a; x.translate(540, cy0 + ch / 2); x.scale(k, k); x.translate(-540, -(cy0 + ch / 2));
+  x.shadowColor = 'rgba(0,0,0,0.5)'; x.shadowBlur = 60; x.fillStyle = '#10131A'; rr(cx0, cy0, cw, ch, 34); x.fill(); x.shadowBlur = 0;
+  x.strokeStyle = 'rgba(217,180,106,0.25)'; x.lineWidth = 2; x.stroke();
+  x.textAlign = 'left'; x.font = '700 40px IN'; x.fillStyle = TXT; x.fillText('XAU/USD', cx0 + 44, cy0 + 72);
+  x.font = '500 28px IN'; x.fillStyle = MUT; x.textAlign = 'right'; x.fillText('агенты TRAI · онлайн', cx0 + cw - 44, cy0 + 70);
+  const blink = 0.5 + 0.5 * Math.sin(t * 5); x.fillStyle = `rgba(61,214,140,${0.6 + 0.4 * blink})`; x.beginPath(); x.arc(cx0 + cw - 44 - x.measureText('агенты TRAI · онлайн').width - 22, cy0 + 61, 8, 0, 7); x.fill();
+  // свечи
+  const lo = Math.min(...CANDLES.map(c => c.l)), hi = Math.max(...CANDLES.map(c => c.h)), px0 = cx0 + 50, pw = cw - 100, py0 = cy0 + 120, ph = ch - 170;
+  const Y = v => py0 + ph - (v - lo) / (hi - lo) * ph, n = CANDLES.length, step = pw / n;
+  const shown = (n) * eo(seg(t, a0 + 0.2, 1.3));
+  for (let i = 0; i < Math.ceil(shown); i++) {
+    const c = CANDLES[i], up = c.c >= c.o, cxx = px0 + i * step + step / 2, aa = cl(shown - i);
+    x.globalAlpha = a * aa; x.strokeStyle = x.fillStyle = up ? UP : DOWN; x.lineWidth = 3; x.beginPath(); x.moveTo(cxx, Y(c.h)); x.lineTo(cxx, Y(c.l)); x.stroke();
+    rr(cxx - step * 0.32, Math.min(Y(c.o), Y(c.c)), step * 0.64, Math.max(3, Math.abs(Y(c.o) - Y(c.c))), 2); x.fill();
+  }
+  x.globalAlpha = a;
+  const last = CANDLES[n - 1], lx = px0 + (n - 1) * step + step / 2, ly = Y(last.c);
+  // сканирующая линия на «следят»
+  const sc = seg(t, tt('sledyat') - 0.1, 0.9); if (sc > 0 && sc < 1) { const sx = px0 + sc * pw; const g = x.createLinearGradient(sx - 80, 0, sx, 0); g.addColorStop(0, 'rgba(240,201,120,0)'); g.addColorStop(1, 'rgba(240,201,120,0.28)'); x.fillStyle = g; x.fillRect(sx - 80, py0 - 10, 80, ph + 20); x.fillStyle = 'rgba(255,230,170,0.8)'; x.fillRect(sx - 2, py0 - 10, 3, ph + 20); }
+  const ring = eo(seg(t, tt('zolotom') - 0.1, 0.4)); if (ring > 0) { x.strokeStyle = `rgba(240,201,120,${ring})`; x.lineWidth = 4; x.beginPath(); x.arc(lx, ly, 22 + 8 * Math.sin(t * 6), 0, 7); x.stroke(); }
+  x.restore();
+  // три агента над карточкой, нити к последней свече
+  const NODES = [['тренд', 250, 600], ['объём', 540, 570], ['новости', 830, 600]];
+  NODES.forEach(([lb, nx, ny], i) => {
+    const p = eb(seg(t, tt('agenty') - 0.15 + i * 0.12, 0.45)); if (p <= 0) return;
+    x.save(); x.globalAlpha = a * cl(p);
+    x.setLineDash([4, 10]); x.strokeStyle = 'rgba(232,199,126,0.55)'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(nx, ny + 34); x.lineTo(lx, ly); x.stroke(); x.setLineDash([]);
+    const q = (t * 0.9 + i * 0.33) % 1; x.fillStyle = GHI; x.beginPath(); x.arc(nx + (lx - nx) * q, ny + 34 + (ly - ny - 34) * q, 6, 0, 7); x.fill();
+    const g = x.createRadialGradient(nx - 10, ny - 12, 4, nx, ny, 36); g.addColorStop(0, GHI); g.addColorStop(.5, GB); g.addColorStop(1, GD);
+    x.fillStyle = g; x.beginPath(); x.arc(nx, ny, 32 * (0.8 + 0.2 * p), 0, 7); x.fill();
+    x.font = '600 30px IN'; x.textAlign = 'center'; x.fillStyle = TXT; x.fillText(lb, nx, ny - 52); x.restore();
+  });
+}
+
+// ---------- 8. Комментарий «агент» ----------
+function sceneComment(t) {
+  const a0 = tt('napishi') - 0.15, a = eo(seg(t, a0, 0.45)) * (1 - eo(seg(t, OUT - 0.25, 0.25)));
+  if (a <= 0) return;
+  const px = 90, py = 720, w = 900, h = 560, k = 0.94 + 0.06 * eo(seg(t, a0, 0.45));
+  x.save(); x.globalAlpha = a; x.translate(540, py + h / 2); x.scale(k, k); x.translate(-540, -(py + h / 2));
+  x.shadowColor = 'rgba(0,0,0,0.45)'; x.shadowBlur = 60; x.shadowOffsetY = 20; x.fillStyle = CARD; rr(px, py, w, h, 40); x.fill(); x.shadowBlur = 0; x.shadowOffsetY = 0;
+  x.fillStyle = LINE; rr(px + w / 2 - 40, py + 20, 80, 8, 4); x.fill();
+  x.textAlign = 'center'; x.font = '700 38px IN'; x.fillStyle = INK; x.fillText('Комментарии', px + w / 2, py + 92);
+  x.fillStyle = LINE; x.fillRect(px, py + 124, w, 2);
+  // опубликованный комментарий
+  const word = 'агент', tA = tt('agent') - 0.02, per = 0.1, typed = Math.max(0, Math.min(word.length, Math.floor((t - tA) / per) + 1));
+  const sendAt = tA + word.length * per + 0.2, posted = eo(seg(t, sendAt + 0.2, 0.4));
+  // заглушки-комментарии сверху (серые полосы)
+  for (let i = 0; i < 2; i++) { const y = py + 170 + i * 96; x.fillStyle = '#E9EAEE'; x.beginPath(); x.arc(px + 70, y + 22, 26, 0, 7); x.fill(); rr(px + 116, y + 4, 220 - i * 40, 18, 9); x.fill(); rr(px + 116, y + 32, 420 + i * 60, 18, 9); x.fill(); }
+  if (posted > 0) {
+    const y = py + 362 + (1 - posted) * 30; x.save(); x.globalAlpha *= posted;
+    const g = x.createLinearGradient(px + 44, y, px + 96, y + 52); g.addColorStop(0, GA); g.addColorStop(1, GD); x.fillStyle = g; x.beginPath(); x.arc(px + 70, y + 24, 26, 0, 7); x.fill();
+    x.textAlign = 'left'; x.font = '700 30px IN'; x.fillStyle = INK; x.fillText('вы', px + 116, y + 14); const nw = x.measureText('вы').width; x.font = '500 26px IN'; x.fillStyle = INK2; x.fillText('· только что', px + 128 + nw, y + 14);
+    x.font = '700 40px IN'; x.fillStyle = INK; x.fillText(word, px + 116, y + 58);
+    const hp = eb(seg(t, sendAt + 0.55, 0.4)); if (hp > 0) { x.save(); x.translate(px + w - 70, y + 34); x.scale(hp, hp); x.fillStyle = '#FF3B5C'; x.beginPath(); x.moveTo(0, 12); x.bezierCurveTo(-30, -10, -14, -30, 0, -14); x.bezierCurveTo(14, -30, 30, -10, 0, 12); x.fill(); x.restore(); }
+    x.restore();
+  }
+  // поле ввода
+  const fy = py + h - 104; x.fillStyle = '#F1F2F4'; rr(px + 30, fy, w - 160, 76, 38); x.fill();
+  x.textAlign = 'left'; x.font = '600 36px IN';
+  const showTyped = t >= tA && posted < 0.5; x.fillStyle = showTyped ? INK : INK2;
+  const txt = showTyped ? word.slice(0, typed) : 'Добавьте комментарий…'; x.fillText(txt, px + 66, fy + 51);
+  if (showTyped && Math.floor(t * 3) % 2 === 0) { const cw = x.measureText(txt).width; x.fillStyle = GOLD; x.fillRect(px + 70 + cw, fy + 18, 4, 42); }
+  const bp = Math.sin(Math.PI * seg(t, sendAt, 0.25)); x.fillStyle = t >= tA + word.length * per ? GOLD : '#C9CCD2'; x.beginPath(); x.arc(px + w - 70, fy + 38, 38 * (1 - 0.12 * bp), 0, 7); x.fill();
+  x.strokeStyle = '#FFF'; x.lineWidth = 6; x.lineCap = 'round'; x.beginPath(); x.moveTo(px + w - 70, fy + 54); x.lineTo(px + w - 70, fy + 22); x.moveTo(px + w - 84, fy + 36); x.lineTo(px + w - 70, fy + 22); x.lineTo(px + w - 56, fy + 36); x.stroke();
+  x.restore();
+}
+
+// ---------- Кадр ----------
+window.render = t => {
+  bg(t);
+  const push = 1 + 0.02 * Math.sin(t * 0.21);
+  x.save(); x.translate(540, 1000); x.scale(push, push); x.translate(-540, -1000);
+  sceneHook(t); sceneNum(t); sceneGold(t); sceneAgents(t); sceneComment(t);
+  x.restore();
+  mascot(t);
+  sceneHookFront(t);
+  phrase(t); sceneOutro(t);
+  const f = seg(t, TOTAL - 0.22, 0.22); if (f > 0) { x.fillStyle = `rgba(0,0,0,${f})`; x.fillRect(0, 0, W, H); }
+};
+window.ready = document.fonts.ready.then(() => mascotWait).then(() => Promise.all(['800 100px ID', '800 40px IN', '700 40px IN', '600 40px IN', '500 40px IN', '600 70px MR', '700 70px MR'].map(f => document.fonts.load(f))));
+</script></body></html>
