@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#050607;color:#E7E9ED;font-family:Inter,system-ui,sans-serif}
+body{width:1800px;padding:40px 56px 36px;box-sizing:border-box;background:radial-gradient(1200px 700px at 30% 10%,rgba(201,166,95,.09),transparent 60%),#050607}
+h1{font:600 30px/1.2 'Inter Display',Inter,sans-serif;margin:0 0 6px}
+.sub{color:#8B929D;font-size:16px;margin-bottom:18px;max-width:1500px}
+.top{display:grid;grid-template-columns:560px 1fr;gap:28px;align-items:center}
+.cmp{display:flex;gap:24px;align-items:flex-end}
+.cmp div{display:flex;flex-direction:column;align-items:center;gap:6px;color:#8B929D;font-size:13px}
+.poses{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:10px;border-top:1px solid #1A1D22;padding-top:14px}
+.cell{display:flex;flex-direction:column;align-items:center;gap:2px}.cell span{font-size:13px;color:#8B929D}
+ul{margin:0;padding-left:18px;color:#C9CDD3;font-size:15px;line-height:1.65}
+b{color:#E9C982;font-weight:600}
+</style></head><body>
+<h1>«Слиток с узлами» — доработанный</h1>
+<div class="sub">Металл ближе к настоящему, клеймо и гравировка, глаза с веками, нити сети к ладоням-узлам, тёплое свечение и отражение на полу. Добавлена поза «говорит» — для озвучки (рот открывается в такт голосу).</div>
+<div class="top"><div id="hero"></div><div>
+<ul>
+<li><b>Металл:</b> скруглённые фаски по краям, отражение тёмного «горизонта» в лицевой грани, тонкая шлифовка, блики.</li>
+<li><b>Клеймо в перспективе</b> на верхней грани: TRAI, проба 999.9, номер слитка; на лицевой — гравировка FINE GOLD · 999.9.</li>
+<li><b>Лицо:</b> выгравированные глаза с ободком и двумя бликами, веки и брови-резьба, рот для речи.</li>
+<li><b>Ладони-узлы</b> из знака TRAI связаны со слитком пунктирными нитями сети — как в логотипе.</li>
+<li><b>В роликах:</b> дышит (чуть поднимается), моргает, блик пробегает по металлу, жесты под слова, рот — по голосу ElevenLabs.</li>
+</ul>
+<div class="cmp" style="margin-top:22px"><div id="old"></div><div id="new"></div></div>
+</div></div>
+<div class="poses" id="poses"></div>
+<script type="module">
+import { slitok, SLITOK_POSES, SLITOK_RU } from './slitok.js';
+import { barMascot } from './bar.js';
+document.getElementById('hero').innerHTML = slitok('point', { w: 540, h: 630 });
+document.getElementById('old').innerHTML = barMascot('hands', 'point', { w: 190, h: 222 }) + '<span>было</span>';
+document.getElementById('new').innerHTML = slitok('point', { w: 190, h: 222 }) + '<span>стало</span>';
+document.getElementById('poses').innerHTML = SLITOK_POSES.map(p => `<div class="cell">${slitok(p, { w: 260, h: 303 })}<span>${SLITOK_RU[p]}</span></div>`).join('');
+document.body.dataset.ready = '1';
+</script></body></html>
