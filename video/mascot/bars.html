@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#050607;color:#E7E9ED;font-family:Inter,system-ui,sans-serif}
+body{width:1800px;padding:44px 56px 40px;box-sizing:border-box;background:radial-gradient(1200px 600px at 50% -10%,rgba(201,166,95,.10),transparent 60%),#050607}
+h1{font:600 30px/1.2 'Inter Display',Inter,sans-serif;margin:0 0 6px}
+.sub{color:#8B929D;font-size:16px;margin-bottom:24px}
+.row{display:grid;grid-template-columns:250px repeat(5,1fr);align-items:center;gap:10px;padding:14px 0;border-top:1px solid #1A1D22}
+.name{font:600 21px/1.3 'Inter Display',Inter,sans-serif;color:#E9C982}
+.name small{display:block;font:400 14px/1.45 Inter,sans-serif;color:#8B929D;margin-top:8px}
+.cell{display:flex;flex-direction:column;align-items:center;gap:2px}
+.cell span{font-size:13px;color:#8B929D}
+</style></head><body>
+<h1>Талисман «Слиток» — 4 варианта, серьёзнее</h1>
+<div class="sub">Настоящая форма слитка, металл с бликами, клеймо TRAI и проба 999.9. Без мультяшных рук и ног. Выбери вариант — доведу и анимирую.</div>
+<div id="rows"></div>
+<script type="module">
+import { barMascot, BAR_POSES } from './bar.js';
+const RU = { point: 'показывает', wow: 'удивлён', think: 'думает', happy: 'радуется', worry: 'тревожится' };
+const D = {
+  cast: ['1. «Литой слиток»', 'Самый строгий: только выгравированные глаза. Эмоции — взгляд, наклон и золотая пыль.'],
+  hands: ['2. «Слиток с узлами»', 'Тот же слиток + парящие ладони-узлы из знака TRAI и маленький рот: может показывать на график.'],
+  visor: ['3. «Слиток-агент»', 'На лицевой грани тёмное стекло-экран, глаза светятся — сразу видно, что это ИИ.'],
+  minted: ['4. «Чеканный слиток»', 'Вертикальный банковский слиток. Глаза — два верхних узла знака TRAI: талисман и логотип — одно целое.'],
+};
+document.getElementById('rows').innerHTML = Object.entries(D).map(([k, [n, d]]) => `<div class="row"><div class="name">${n}<small>${d}</small></div>${BAR_POSES.map(p => `<div class="cell">${barMascot(k, p, { w: 226, h: 264 })}<span>${RU[p]}</span></div>`).join('')}</div>`).join('');
+document.body.dataset.ready = '1';
+</script></body></html>
