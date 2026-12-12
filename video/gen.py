@@ -1546,19 +1546,19 @@ def quotes(sym, rng='1mo', interval='1d'):
         c = gate_contract(sym)
         if c:
             try:
-                gi = {'1h': '1h', '1d': '1d', '1wk': '7d'}[interval]; lim = min(900, RANGE_DAYS[rng] * (24 if gi == '1h' else 1) // (7 if gi == '7d' else 1) + 1)
+                gi = {'15m': '15m', '1h': '1h', '1d': '1d', '1wk': '7d'}[interval]; lim = min(900, int(RANGE_DAYS[rng] * {'15m': 96, '1h': 24, '1d': 1, '7d': 1 / 7}[gi]) + 1)
                 with urllib.request.urlopen(urllib.request.Request(f'https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract={c}&interval={gi}&limit={lim}', headers=UA), timeout=20) as r: rows = json.load(r)
                 bars = [[int(x['t']), float(x['o']), float(x['h']), float(x['l']), float(x['c'])] for x in rows]
                 if len(bars) >= 3: out = {'bars': bars, 'currency': 'USD', 'src': 'Gate'}; log('котировки', sym, '— Gate', c)
             except Exception as e: log('Gate', sym, c, e)
     if not out and re.fullmatch(r'[A-Z0-9]+-USD', sym):  # крипта — Gate
         try:
-            gi = {'1h': '1h', '1d': '1d', '1wk': '7d'}[interval]; lim = min(900, RANGE_DAYS[rng] * (24 if gi == '1h' else 1) // (7 if gi == '7d' else 1) + 1)
+            gi = {'15m': '15m', '1h': '1h', '1d': '1d', '1wk': '7d'}[interval]; lim = min(900, int(RANGE_DAYS[rng] * {'15m': 96, '1h': 24, '1d': 1, '7d': 1 / 7}[gi]) + 1)
             u = f'https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair={sym[:-4]}_USDT&interval={gi}&limit={lim}'
             with urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=20) as r: rows = json.load(r)
             out = {'bars': [[int(x[0]), float(x[5]), float(x[3]), float(x[4]), float(x[2])] for x in rows], 'currency': 'USD', 'src': 'Gate'}
         except Exception as e: log('Gate', sym, e)
-    if not out and (re.fullmatch(r'[A-Z][A-Z.]{0,5}', sym) or sym in NASDAQ_IDX):  # акции, фонды и индексы США — Nasdaq (Yahoo часто отвечает 429 серверам GitHub)
+    if not out and interval in ('1d', '1wk') and (re.fullmatch(r'[A-Z][A-Z.]{0,5}', sym) or sym in NASDAQ_IDX):  # акции, фонды и индексы США — Nasdaq (Yahoo часто отвечает 429 серверам GitHub)
         ns, classes = (NASDAQ_IDX[sym], ['index']) if sym in NASDAQ_IDX else (sym.replace('.', '-'), ['stocks', 'etf'])
         td = datetime.date.today(); fd = td - datetime.timedelta(days=max(16, RANGE_DAYS[rng]))
         num = lambda v: float(str(v).replace('$', '').replace(',', '').strip())
@@ -1570,7 +1570,7 @@ def quotes(sym, rng='1mo', interval='1d'):
                 bars = [[int(datetime.datetime.strptime(x['date'], '%m/%d/%Y').replace(tzinfo=datetime.timezone.utc).timestamp()), num(x['open']), num(x['high']), num(x['low']), num(x['close'])] for x in rows if x.get('open') not in (None, '', 'N/A')][::-1]
                 if len(bars) >= 3: out = {'bars': bars, 'currency': 'USD', 'src': 'Nasdaq'}; break
             except Exception as e: log('Nasdaq', sym, ac, e)
-    if not out and interval != '1h':  # дневные — Stooq
+    if not out and interval in ('1d', '1wk'):  # дневные — Stooq
         try:
             st = STOOQ.get(sym) or (sym[:6].lower() if sym.endswith('=X') else sym.lower() + '.us')
             with urllib.request.urlopen(urllib.request.Request(f'https://stooq.com/q/d/l/?s={urllib.parse.quote(st)}&i=d', headers=UA), timeout=20) as r: lines = r.read().decode().strip().splitlines()[1:]
@@ -1588,6 +1588,55 @@ def agg(bars, n=60):
     g = -(-len(bars) // n); out = []
     for i in range(len(bars) % g, len(bars), g):  # с конца: последняя свеча — самая свежая
         ch = bars[i:i + g]; out.append([ch[0][0], ch[0][1], max(b[2] for b in ch), min(b[3] for b in ch), ch[-1][4]])
+    return out
+
+
+# График как в терминале (13.12, владелец: «график какой-то не реальный»): свечи внутри дня, если источник их даёт (около 100 штук),
+# иначе дневные; уровни — из сценария, а если их нет — ближайшие к цене поддержка и сопротивление по разворотам цены.
+CHART_IV = {'5d': ['1h', '15m'], '1mo': ['1h', '1d'], '3mo': ['1d'], '6mo': ['1d'], '1y': ['1d', '1wk']}
+LEVEL_TXT = {'ru': ('сопротивление', 'поддержка'), 'en': ('resistance', 'support'), 'uz': ('qarshilik', 'tayanch')}
+
+
+BUCKETS = [900, 1800, 3600, 7200, 14400, 21600, 43200, 86400, 172800, 604800]
+def candle_label(L, b):
+    h = b // 3600
+    if L == 'ru': return 'дневные свечи' if b == 86400 else 'недельные свечи' if b == 604800 else 'свечи 2 дня' if b == 172800 else f'свечи {b // 60} мин' if b < 3600 else f'свечи {h} ч'
+    if L == 'uz': return 'kunlik shamlar' if b == 86400 else 'haftalik shamlar' if b == 604800 else '2 kunlik shamlar' if b == 172800 else f'{b // 60} daqiqalik shamlar' if b < 3600 else f'{h} soatlik shamlar'
+    return 'daily candles' if b == 86400 else 'weekly candles' if b == 604800 else '2-day candles' if b == 172800 else f'{b // 60}m candles' if b < 3600 else f'{h}h candles'
+
+
+def agg_time(bars, base, n=130):
+    # свечи стандартного размера (1 ч, 4 ч, 6 ч, день…) по времени, чтобы их было не больше n — как на графике в терминале
+    for b_ in [b for b in BUCKETS if b >= base]:
+        if len(bars) * base / b_ <= n or b_ == BUCKETS[-1]: break
+    if b_ <= base: return bars, base
+    out = []
+    for b in bars:
+        k = b[0] // b_ * b_
+        if out and out[-1][0] == k: o = out[-1]; o[2] = max(o[2], b[2]); o[3] = min(o[3], b[3]); o[4] = b[4]
+        else: out.append([k, b[1], b[2], b[3], b[4]])
+    return out, b_
+
+
+def chart_quotes(sym, rng):
+    best = None
+    for iv in CHART_IV.get(rng, ['1d']):
+        q = quotes(sym, rng, iv)
+        if q and len(q['bars']) >= 60: return q, iv
+        if q and (not best or len(q['bars']) > len(best[0]['bars'])): best = (q, iv)
+    return best or (None, None)
+
+
+def auto_levels(bars, L, w=4):
+    if len(bars) < 20: return []
+    last = bars[-1][4]; span = max(b[2] for b in bars) - min(b[3] for b in bars); his, los = [], []
+    for i in range(w, len(bars) - w):
+        win = bars[i - w:i + w + 1]
+        if bars[i][2] >= max(b[2] for b in win): his.append(bars[i][2])
+        if bars[i][3] <= min(b[3] for b in win): los.append(bars[i][3])
+    up = sorted(p for p in his if p > last + span * 0.03); dn = sorted((p for p in los if p < last - span * 0.03), reverse=True); lab = LEVEL_TXT.get(L, LEVEL_TXT['en']); out = []
+    if up: out.append({'price': round(up[0], 4), 'tone': 'down', 'label': lab[0]})
+    if dn: out.append({'price': round(dn[0], 4), 'tone': 'up', 'label': lab[1]})
     return out
 
 
@@ -1638,12 +1687,14 @@ def scene_data2(s, L, script):
         qq = quotes(sym, '1mo', '1d') if sym else None
         if qq: d['series'] = [b[4] for b in qq['bars']][-40:]
     elif ty == 'candles':
-        rng = s.get('range') or '1mo'; iv = s.get('interval') or ('1h' if rng == '5d' else '1wk' if rng == '1y' else '1d')
-        qq = quotes(sym, rng, iv) if sym else None
+        rng = s.get('range') if s.get('range') in RANGE_DAYS else '1mo'
+        qq, iv = chart_quotes(sym, rng) if sym else (None, None)
         if qq and len(qq['bars']) >= 5:
-            bars = agg(qq['bars'], 60)
-            d.update(bars=[[round(b[1], 4), round(b[2], 4), round(b[3], 4), round(b[4], 4)] for b in bars], period=PERIOD[L][rng], prefix=money_prefix(sym, qq['currency']),
-                     mark_label=g('mark_label'), source=g('source') or f'{sym} · {qq["src"]}')
+            bars, bsz = agg_time(qq['bars'], {'15m': 900, '1h': 3600, '1d': 86400, '1wk': 604800}.get(iv, 86400))
+            # подпись «… · дневные свечи» из сценария — под настоящий размер свечей
+            if re.search(r'свеч|candle|sham', d.get('kicker') or '', re.I): d['kicker'] = re.split(r'\s*·\s*', d['kicker'])[0] + ' · ' + candle_label(L, bsz)
+            d.update(bars=[[round(b[1], 4), round(b[2], 4), round(b[3], 4), round(b[4], 4)] for b in bars], times=[int(b[0]) for b in bars], intraday=bsz < 86400,
+                     period=PERIOD[L][rng], prefix=money_prefix(sym, qq['currency']), mark_label=g('mark_label'), source=g('source') or f'{sym} · {qq["src"]}')
             if s.get('mark_date'):
                 try:
                     md = datetime.datetime.strptime(s['mark_date'][:10], '%Y-%m-%d').replace(tzinfo=datetime.timezone.utc).timestamp()
@@ -1654,6 +1705,7 @@ def scene_data2(s, L, script):
             lo, hi = min(b[3] for b in bars), max(b[2] for b in bars); span = hi - lo
             d['levels'] = [{'price': v, 'tone': tn[i] if i < len(tn) else 'gold', 'label': lb[i] if i < len(lb) else ''} for i, v in enumerate((s.get('levels') or [])[:3])
                            if isinstance(v, (int, float)) and lo - span * 0.6 <= v <= hi + span * 0.6]  # уровень далеко от графика сплющит свечи — не рисуем
+            if not d['levels']: d['levels'] = auto_levels(bars, L)
         elif s.get('value') is not None:
             d.update(type='counter', value=s['value'], decimals=s.get('decimals') or 0, label=g('mark_label'), prefix=g('prefix'), suffix=g('suffix'))
         else:
@@ -1693,6 +1745,19 @@ def scene_data2(s, L, script):
     if d['type'] == 'ring' and not d.get('pct'): d['type'] = 'hook'
     if d['type'] == 'hook' and not d.get('title'): d['title'] = (script.get('topic') or '')[:40]
     return d
+
+
+def mouth_env(v, total, fps=30):
+    # громкость голоса по кадрам → насколько открыт рот (0…1); открывается быстро, закрывается чуть медленнее
+    n = int(total * fps) + 1; hop = SR // fps; env = np.zeros(n)
+    for i in range(n):
+        j = int(i / fps * SR); sg = v[max(0, j - hop // 2): j + hop // 2]
+        if len(sg): env[i] = float(np.sqrt(np.mean(sg ** 2)))
+    ref = np.percentile(env[env > 0], 92) if (env > 0).any() else 1.0
+    env = np.clip(env / max(ref, 1e-6), 0, 1); env = np.where(env < 0.12, 0, env)
+    out, x_ = [], 0.0
+    for e in env: x_ += (e - x_) * (0.65 if e > x_ else 0.4); out.append(round(float(x_), 3))
+    return out
 
 
 def make_video(script, L, idx, stamp, mock=False):
@@ -1752,11 +1817,23 @@ def make_video(script, L, idx, stamp, mock=False):
     outro = round(max(t + (0.7 if v3 else 0.5), 12.0 if script.get('short') else 20.0 if v3 else 28.0), 3); total = round(outro + (2.3 if v2 else 2.0), 3)  # v2 — не короче 30 с
     for i, d in enumerate(scenes): d['end'] = scenes[i + 1]['start'] if i + 1 < len(scenes) else outro
     beats = [] if v2 else [c['w'][c['key']][1] for c in subs if c.get('key', -1) >= 0]
+    if v2 and not v3:  # иллюстрация «свечи» в заголовке — настоящий мини-график актива, а не нарисованный (владелец 13.12)
+        asset = (script.get('asset') or '').strip(); mini = None
+        for d in scenes:
+            if d.get('type') != 'hook' or d.get('art') != 'candles' or not asset: continue
+            if mini is None:
+                qq, iv = chart_quotes(asset, '5d')
+                if not qq or len(qq['bars']) < 12: qq, iv = chart_quotes(asset, '1mo')
+                mini = [[round(b[1], 4), round(b[2], 4), round(b[3], 4), round(b[4], 4)] for b in agg(qq['bars'], 40)] if qq and len(qq['bars']) >= 12 else []
+            if mini: d['mini'] = mini
     if v3:  # без ника и полоски прогресса — так ролик лучше попадает в рекомендации
         job = {'template': 'scene3.html', 'lang': L, 'tagline': TAGLINE[L], 'disclaimer': DISCLAIMER_SHORT[L], 'logos': logos, 'scenes': scenes, 'subs': subs, 'outro': outro, 'total': total}
     else: job = {'template': 'scene2.html' if v2 else 'scene.html', 'lang': L, 'clean': v2, 'handle': '@trai_agent_bot', 'tagline': TAGLINE[L], 'disclaimer': (DISCLAIMER_SHORT if v2 else DISCLAIMER)[L], 'scenes': scenes, 'subs': subs, 'beats': beats, 'outro': outro, 'total': total}
-    jp = os.path.join(work, 'job.json'); json.dump(job, open(jp, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     v = np.concatenate([voice, np.zeros(max(0, int(total * SR) - len(voice)))])[:int(total * SR)]
+    if job['template'] == 'scene2.html':  # Слиток-ведущий: рот по громкости голоса, 30 значений в секунду (выключить — MASCOT=0)
+        job['mascot'] = os.environ.get('MASCOT', '1') != '0'
+        if job['mascot']: job['mouth'] = mouth_env(v, total)
+    jp = os.path.join(work, 'job.json'); json.dump(job, open(jp, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     with wave.open(os.path.join(work, 'voice.wav'), 'wb') as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(v, -1, 1) * 32767).astype('<i2').tobytes())
     # 3) кадры, эффекты, сведение
