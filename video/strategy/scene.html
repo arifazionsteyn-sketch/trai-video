@@ -1,0 +1,400 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-Black.otf");font-weight:900}
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-Bold.otf");font-weight:700}
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-SemiBold.otf");font-weight:600}
+@font-face{font-family:"ID";src:url("../fonts/InterDisplay-Medium.otf");font-weight:500}
+@font-face{font-family:"IN";src:url("../fonts/Inter-Regular.otf");font-weight:400}
+@font-face{font-family:"IN";src:url("../fonts/Inter-Medium.otf");font-weight:500}
+@font-face{font-family:"IN";src:url("../fonts/Inter-SemiBold.otf");font-weight:600}
+@font-face{font-family:"IN";src:url("../fonts/Inter-Bold.otf");font-weight:700}
+@font-face{font-family:"IN";src:url("../fonts/Inter-ExtraBold.otf");font-weight:800}
+html,body{margin:0;background:#000}
+canvas{display:block}
+</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script type="module">
+// TRAI — ролик «разбор стратегии» (формат как у FLOWREAD): сверху шаги, крупный заголовок с ключевым словом,
+// в центре настоящий график золота (15 минут, 8 декабря 2026, Binance XAUUSDT, приведён к споту), снизу субтитры по словам.
+// Сюжет: минимум Азии → вынос стопов под ним → объём ×2,5 и закрытие над уровнем → вход на возврате, стоп за выносом,
+// цель — узел объёма → тейк. Все цифры — из этих свечей. render(t) рисует кадр без таймеров; данные — window.JOB.
+let READY; window.ready = new Promise(r => { READY = r; });
+const W = 1080, H = 1920, cv = document.getElementById('c'), x = cv.getContext('2d');
+const GOLD = '#D9B46A', GOLD_HI = '#FBEFC8', GOLD_LO = '#9C722E', TXT = '#F2F3F5', MUT = '#9AA0A9', MUTED = MUT, FAINT = '#5E646D';
+const UPC = '#22AB8C', DNC = '#F0505E', UP_RGB = '34,171,140', DN_RGB = '240,80,94', GOLD_RGB = '217,180,106', ROUTE = '#F4F1EA';
+const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const eo = p => 1 - Math.pow(1 - cl(p), 3);
+const eio = p => { p = cl(p); return p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; };
+const eb = p => { p = cl(p); const c = 1.4; return 1 + (c + 1) * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); };
+const seg = (t, a, d) => cl((t - a) / Math.max(1e-6, d));
+const rr = (px, py, w, h, r) => { x.beginPath(); x.roundRect(px, py, w, h, r); };
+const J = window.JOB, P = J.phrases, A = P.map(p => p.t0), E = P.map(p => p.t1), OUT = J.outro, TOTAL = J.total;
+const num = (v, d = 0) => Number(v).toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/\s/g, ' ').replace(/-/g, '−');
+function fit(text, weight, fam, size, maxW, min = 20) { let s = size; for (; s > min; s -= 2) { x.font = `${weight} ${s}px ${fam}`; if (x.measureText(text).width <= maxW) break; } return s; }
+// время слова в фразе (по слову из голоса)
+const wordT = (pi, n) => P[pi]?.w?.[Math.min(n, (P[pi]?.w?.length || 1) - 1)]?.[1] ?? A[pi];
+const wordOf = (pi, re) => { const i = (P[pi]?.w || []).findIndex(w => re.test(w[0])); return i < 0 ? A[pi] : P[pi].w[i][1]; };
+
+// ---------- данные: свечи 15 минут ----------
+const KL = await (await fetch('./kl-2026-12-08.json')).json();
+const VM = new Map(KL.vol.map(v => [v[0], +v[1] || 0]));
+const BARS = KL.bars.map(b => ({ t: b[0], o: b[1] + KL.basis, h: b[2] + KL.basis, l: b[3] + KL.basis, c: b[4] + KL.basis }));
+const VOLS = BARS.map(b => VM.get(b.t) || 0);
+// ключевые точки сюжета (по этим свечам)
+const ASIA_LO = BARS[24].l, SWEEP = BARS[75].l, ENTRY = 3750, STOP = 3742, TAKE = 3767;
+const AVGV = VOLS.slice(50, 73).reduce((a, c) => a + c, 0) / 23, VX = VOLS[75] / AVGV;   // ≈2,5
+const SES = [['Азия', 1796688000, 1796712300], ['Лондон', 1796713200, 1796733900], ['Нью-Йорк', 1796734800, 1796760000]];
+
+// ---------- фон ----------
+function bg(t) {
+  x.fillStyle = '#040507'; x.fillRect(0, 0, W, H);
+  const dx = Math.sin(t * 0.2) * 50;
+  const g = x.createRadialGradient(W * 0.82 + dx, 260, 10, W * 0.8 + dx, 260, 900); g.addColorStop(0, 'rgba(217,180,106,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const g2 = x.createRadialGradient(W * 0.2, H * 0.62, 10, W * 0.2, H * 0.62, 900); g2.addColorStop(0, 'rgba(34,171,140,0.07)'); g2.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g2; x.fillRect(0, 0, W, H);
+  x.fillStyle = 'rgba(255,255,255,0.016)'; let s_ = Math.floor(t * 30) * 7919; const R = () => ((s_ = (s_ * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 700; i++) x.fillRect(R() * W, R() * H, 2, 2);
+}
+
+// ---------- шапка: бот, шаги, заголовок ----------
+function tgIcon(cx, cy, r) {
+  x.fillStyle = '#2AABEE'; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill();
+  x.fillStyle = '#fff'; x.beginPath(); x.moveTo(cx - r * .52, cy - r * .02); x.lineTo(cx + r * .5, cy - r * .42); x.lineTo(cx + r * .32, cy + r * .45); x.lineTo(cx + r * .02, cy + r * .2); x.lineTo(cx - r * .1, cy + r * .42); x.lineTo(cx - r * .12, cy + r * .12); x.closePath(); x.fill();
+}
+function top(t) {
+  tgIcon(68, 70, 17); x.font = '600 28px IN'; x.fillStyle = 'rgba(242,243,245,0.85)'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText('@trai_agent_bot', 96, 71);
+  x.textBaseline = 'alphabetic';
+}
+const STEP_AT = [A[2], A[5], A[8], A[12]];
+function stepNow(t) { let s = -1; STEP_AT.forEach((a, i) => { if (t >= a) s = i; }); return t >= A[18] ? 4 : s; }
+function pills(t) {
+  const s = stepNow(t), y = 118, h = 52, gap = 10, w = (W - 100 - gap * 3) / 4;
+  J.steps.forEach((name, i) => {
+    const px = 50 + i * (w + gap), on = i === s, done = i < s, pop = on ? eb(seg(t, STEP_AT[i], 0.35)) : 1;
+    x.save(); x.translate(px + w / 2, y + h / 2); x.scale(on ? 0.94 + 0.06 * pop : 1, on ? 0.94 + 0.06 * pop : 1);
+    rr(-w / 2, -h / 2, w, h, h / 2);
+    if (on) { x.fillStyle = '#F2F3F5'; x.fill(); } else { x.fillStyle = 'rgba(255,255,255,0.02)'; x.fill(); x.strokeStyle = done ? 'rgba(217,180,106,0.55)' : 'rgba(255,255,255,0.12)'; x.lineWidth = 2; x.stroke(); }
+    const label = `${done ? '✓' : i + 1} · ${name.toUpperCase()}`;
+    const fs = fit(label, 700, 'IN', 21, w - 24, 14); x.font = `700 ${fs}px IN`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = on ? '#0A0B0E' : done ? GOLD : '#626873'; x.fillText(label, 0, 1);
+    x.restore();
+  });
+  x.textBaseline = 'alphabetic';
+}
+// заголовок на этапе: [начиная с фразы, текст, ключевое слово]
+const HEADS = [[0, 'Охота за стопами.', 'стопами.'], [2, 'Найди диапазон.', 'диапазон.'], [5, 'Дождись выноса.', 'выноса.'], [8, 'Смотри на объём.', 'объём.'], [12, 'Вход, стоп, цель.', 'Вход,'], [18, 'Вся стратегия.', 'стратегия.'], [19, 'Агенты TRAI.', 'TRAI.']];
+function headline(t) {
+  let k = 0; HEADS.forEach((h, i) => { if (t >= A[h[0]]) k = i; });
+  const [pi, text, key] = HEADS[k], a = A[pi], p = eo(seg(t, a, 0.45)), nxt = HEADS[k + 1], out = nxt ? eo(seg(t, A[nxt[0]] - 0.25, 0.25)) : 0;
+  const al = p * (1 - out); if (al <= 0) return;
+  const fs = fit(text, 700, 'ID', 82, W - 100, 50);
+  x.save(); x.globalAlpha = al; x.translate(0, (1 - p) * 18 - out * 10); x.font = `700 ${fs}px ID`; x.textAlign = 'left';
+  let px = 50; for (const w of text.split(' ')) { x.fillStyle = w === key ? GOLD : TXT; x.fillText(w, px, 268); px += x.measureText(w + ' ').width; }
+  x.restore();
+}
+
+// ---------- график ----------
+const CX0 = 40, CY0 = 318, CW = 1000, CH = 1100;                    // карточка
+const X0 = 62, X1 = 912, Y0 = 430, Y1 = 1236, VY0 = 1262, VY1 = 1360; // область свечей, объёмов
+// вид по этапам: окно свечей и диапазон цен; переход между этапами плавный
+const VIEW = [[-1, 14, 72, 3734, 3800], [2, 14, 80, 3736, 3800], [5, 40, 86, 3736, 3790], [8, 56, 86, 3738, 3776], [12, 58, 88, 3736, 3774], [18, 14, 92, 3734, 3800]];
+function view(t) {
+  let k = 0; VIEW.forEach((v, i) => { if (v[0] < 0 || t >= A[v[0]]) k = i; });
+  const cur = VIEW[k], prev = VIEW[Math.max(0, k - 1)], p = k ? eio(seg(t, A[cur[0]], 1.1)) : 1;
+  return { i0: lerp(prev[1], cur[1], p), i1: lerp(prev[2], cur[2], p), lo: lerp(prev[3], cur[3], p), hi: lerp(prev[4], cur[4], p) };
+}
+// сколько свечей показано (дробная часть — свеча ещё формируется)
+function reveal(t) {
+  let r = 44;
+  r = lerp(r, 62, eio(seg(t, A[0] + 0.6, E[1] - A[0] - 0.2)));
+  if (t >= A[4]) r = lerp(62, 73, eio(seg(t, A[4], Math.min(2.4, E[4] - A[4]))));
+  if (t >= A[6]) r = lerp(73, 76, seg(t, wordOf(6, /продавлива/) - 0.3, 2.2));
+  if (t >= A[17]) r = lerp(76, 79, seg(t, A[17] + 0.1, Math.max(1.6, E[17] - A[17] + 0.3)));
+  return r;
+}
+function barAt(i, r) {
+  const b = BARS[i], f = cl(r - i); if (f >= 1) return b;
+  const c = lerp(b.o, b.c, eo(f)), up = Math.min(1, f * 1.5), dn = Math.min(1, f * 1.2);
+  // свеча растёт: сначала тень к экстремуму, потом закрытие
+  return { t: b.t, o: b.o, c, h: Math.max(b.o, c, lerp(b.o, b.h, up)), l: Math.min(b.o, c, lerp(b.o, b.l, dn)) };
+}
+let G = null;
+function chartGeom(t) {
+  const v = view(t), r = reveal(t), n = v.i1 - v.i0 + 1, step = (X1 - X0) / n;
+  const px = i => X0 + (i - v.i0 + 0.5) * step, py = p => Y0 + (v.hi - p) / (v.hi - v.lo) * (Y1 - Y0);
+  return { ...v, r, step, px, py };
+}
+function line(xa, ya, xb, yb, col, w = 2, dash = null, glow = 0) {
+  x.save(); x.strokeStyle = col; x.lineWidth = w; if (dash) x.setLineDash(dash); if (glow) { x.shadowColor = col; x.shadowBlur = glow; }
+  x.beginPath(); x.moveTo(xa, ya); x.lineTo(xb, yb); x.stroke(); x.restore();
+}
+function tag(yy, text, fill, ink = '#0A0B0E', al = 1) {
+  if (yy < Y0 - 6 || yy > Y1 + 6) return;
+  x.save(); x.globalAlpha = al; x.font = '700 21px IN'; const w = Math.max(92, x.measureText(text).width + 20);
+  rr(X1 + 8, yy - 16, w, 32, 8); x.fillStyle = fill; x.fill(); x.fillStyle = ink; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(text, X1 + 18, yy + 1); x.restore();
+}
+function label(px_, py_, text, col, al = 1, align = 'left', bgc = 'rgba(8,9,12,0.92)') {
+  if (al <= 0) return;
+  x.save(); x.globalAlpha = al; x.font = '700 22px IN'; const w = x.measureText(text).width + 24, h = 36, lx = align === 'right' ? px_ - w : align === 'center' ? px_ - w / 2 : px_;
+  rr(lx, py_ - h / 2, w, h, 9); x.fillStyle = bgc; x.fill(); x.strokeStyle = col; x.lineWidth = 2; x.stroke();
+  x.fillStyle = col; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(text, lx + 12, py_ + 1); x.restore();
+}
+function chart(t, dim = 0) {
+  const g = G = chartGeom(t), { px, py, step, r } = g;
+  // карточка
+  x.save();
+  x.shadowColor = 'rgba(0,0,0,0.6)'; x.shadowBlur = 60; rr(CX0, CY0, CW, CH, 30); x.fillStyle = '#090B0F'; x.fill(); x.shadowBlur = 0;
+  x.strokeStyle = 'rgba(255,255,255,0.08)'; x.lineWidth = 2; x.stroke();
+  const hg = x.createLinearGradient(0, CY0, 0, CY0 + 200); hg.addColorStop(0, 'rgba(217,180,106,0.06)'); hg.addColorStop(1, 'rgba(217,180,106,0)'); rr(CX0, CY0, CW, CH, 30); x.fillStyle = hg; x.fill();
+  x.font = '700 26px IN'; x.fillStyle = TXT; x.textAlign = 'left'; x.fillText('XAU/USD · 15 мин', CX0 + 30, CY0 + 52); const hw = x.measureText('XAU/USD · 15 мин').width;
+  x.font = '500 22px IN'; x.fillStyle = MUT; x.fillText('8 декабря 2026', CX0 + 30 + hw + 16, CY0 + 52);
+  label(CX0 + CW - 30, CY0 + 44, 'РАЗБОР НА ИСТОРИИ', 'rgba(217,180,106,0.9)', 1, 'right', 'rgba(217,180,106,0.06)');
+  x.save(); rr(CX0, CY0, CW, CH, 30); x.clip();
+  // сессии — тихие полосы сверху
+  const i2t = i => BARS[Math.max(0, Math.min(BARS.length - 1, Math.round(i)))].t;
+  for (const [name, t0, t1] of SES) {
+    const ia = BARS.findIndex(b => b.t >= t0), ib = BARS.findIndex(b => b.t >= t1); const xa = px(ia < 0 ? 999 : ia) - step / 2, xb = ib < 0 ? X1 : px(ib) - step / 2;
+    const a0 = Math.max(X0, xa), b0 = Math.min(X1, xb); if (b0 - a0 < 30 || ia < 0 || ia > r) continue;
+    x.fillStyle = 'rgba(255,255,255,0.025)'; x.fillRect(a0, Y0 - 34, b0 - a0 - 4, 26); x.font = '600 18px IN'; x.fillStyle = '#6E747E'; x.textAlign = 'left'; x.fillText(name.toUpperCase(), a0 + 10, Y0 - 15);
+  }
+  // сетка и шкала цен
+  const stepP = g.hi - g.lo > 50 ? 10 : 5;
+  x.font = '500 21px IN'; x.textAlign = 'left';
+  for (let p = Math.ceil(g.lo / stepP) * stepP; p < g.hi; p += stepP) { const yy = Math.round(py(p)) + .5; if (yy < Y0 || yy > Y1) continue; line(X0, yy, X1, yy, 'rgba(255,255,255,0.045)', 1); x.fillStyle = '#5D636C'; x.fillText(num(p), X1 + 16, yy + 7); }
+  // профиль объёма слева (по показанным свечам окна)
+  const ia = Math.max(0, Math.floor(g.i0)), ib = Math.min(BARS.length - 1, Math.floor(r) - 1);
+  if (ib > ia) {
+    const bins = new Map(); let mx = 0, poc = 0;
+    for (let i = ia; i <= ib; i++) { const b = BARS[i], lo = Math.floor(b.l), hi = Math.floor(b.h), n = hi - lo + 1; for (let p = lo; p <= hi; p++) { const v = (bins.get(p) || 0) + VOLS[i] / n; bins.set(p, v); if (v > mx) { mx = v; poc = p; } } }
+    const pocA = seg(t, wordOf(15, /узел/), 0.5);
+    for (const [p, v] of bins) {
+      const y0 = py(p + 1), y1 = py(p), w = v / mx * 170, inPoc = p >= 3764 && p <= 3771;
+      x.fillStyle = inPoc && pocA > 0 ? `rgba(${GOLD_RGB},${0.2 + 0.22 * pocA})` : p === poc ? 'rgba(217,180,106,0.32)' : 'rgba(150,156,166,0.16)';
+      x.fillRect(X0 - 2, y0 + 0.5, w, Math.max(1, y1 - y0 - 1));
+    }
+  }
+  // ликвидность под минимумом Азии: полоса и подпись; после выноса — гаснет
+  const liqA = eo(seg(t, wordOf(4, /копятся/), 0.6)) * (1 - 0.75 * eo(seg(t, wordOf(6, /забирают/), 0.8)));
+  if (liqA > 0) {
+    const xa = px(24) - step / 2, ya = py(ASIA_LO), yb = py(ASIA_LO - 3.6), gr = x.createLinearGradient(0, ya, 0, yb);
+    gr.addColorStop(0, `rgba(${GOLD_RGB},${0.34 * liqA})`); gr.addColorStop(1, `rgba(${GOLD_RGB},0)`); x.fillStyle = gr; x.fillRect(xa, ya, X1 - xa, yb - ya);
+    const flash = seg(t, wordOf(6, /ниже/), 0.3) * (1 - seg(t, wordOf(6, /ниже/) + 0.3, 0.9)); if (flash > 0) { x.fillStyle = `rgba(${GOLD_RGB},${0.4 * flash})`; x.fillRect(xa, ya, X1 - xa, yb - ya); }
+    label(Math.max(X0 + 190, px(30)), yb + 4, 'СТОПЫ ПОКУПАТЕЛЕЙ', `rgba(${GOLD_RGB},${0.95})`, liqA);
+  }
+  // уровень: минимум Азии
+  const lvA = seg(t, wordOf(3, /3/) - 0.1, 0.9);
+  if (lvA > 0) {
+    const xa = px(24), yy = Math.round(py(ASIA_LO)) + .5, xb = lerp(xa, X1, eo(lvA));
+    line(xa, yy, xb, yy, `rgba(${GOLD_RGB},0.95)`, 2.5, [10, 7], 10);
+    tag(yy, num(ASIA_LO, 2), GOLD, '#0A0B0E', eo(seg(t, wordOf(3, /3/) + 0.5, 0.3)) * (1 - seg(t, wordOf(13, /Вход/), 0.3)));
+    label(xa + 14, yy - 30, 'МИНИМУМ АЗИИ', GOLD, eo(seg(t, wordOf(3, /минимум/), 0.4)));
+  }
+  // кружки на касаниях: минимум Азии и повторный подход
+  const ring = (i, p, a0, col) => { const a = seg(t, a0, 0.5); if (a <= 0 || i > r) return; const R = 16 + 18 * (1 - eo(a)); x.save(); x.globalAlpha = Math.min(1, a * 2); x.strokeStyle = col; x.lineWidth = 3; x.beginPath(); x.arc(px(i), py(p), R, 0, 7); x.stroke(); x.restore(); };
+  ring(24, BARS[24].l - 1.2, wordOf(3, /упала/), GOLD);
+  ring(72, BARS[72].l - 1.2, wordOf(4, /подходит/) + 0.4, GOLD);
+  // свечи
+  const bw = Math.max(3, step * 0.62), r0 = Math.max(0, Math.floor(g.i0) - 1), r1 = Math.min(BARS.length - 1, Math.ceil(r) - 1);
+  for (let i = r0; i <= r1; i++) {
+    const b = barAt(i, r), cx_ = Math.round(px(i)) + .5; if (cx_ < X0 - step || cx_ > X1 + step) continue;
+    const up = b.c >= b.o, col = up ? UPC : DNC, hot = (i === 74 || i === 75) && t >= A[6] && t < A[18];
+    x.strokeStyle = col; x.lineWidth = Math.max(1.5, step * 0.09); x.beginPath(); x.moveTo(cx_, py(b.h)); x.lineTo(cx_, py(b.l)); x.stroke();
+    const y1 = py(Math.max(b.o, b.c)), y2 = py(Math.min(b.o, b.c)); x.fillStyle = col;
+    if (hot) { x.save(); x.shadowColor = col; x.shadowBlur = 18; }
+    x.fillRect(cx_ - bw / 2, y1, bw, Math.max(1.5, y2 - y1)); if (hot) x.restore();
+  }
+  // объёмы снизу; на шаге 3 — выделяем вынос
+  const vA = seg(t, wordOf(9, /Объём/), 0.4) * (1 - seg(t, A[12], 0.6));
+  let vmx = 0; for (let i = r0; i <= r1; i++) vmx = Math.max(vmx, VOLS[i]);
+  for (let i = r0; i <= r1; i++) {
+    const cx_ = px(i), hgt = VOLS[i] / (vmx || 1) * (VY1 - VY0) * Math.min(1, r - i), hot = (i === 74 || i === 75) && vA > 0;
+    x.fillStyle = hot ? `rgba(${GOLD_RGB},${0.5 + 0.5 * vA})` : (BARS[i].c >= BARS[i].o ? 'rgba(34,171,140,0.32)' : 'rgba(240,80,94,0.32)');
+    x.fillRect(cx_ - bw / 2, VY1 - hgt, bw, hgt);
+  }
+  if (vA > 0) { line(X0, VY1 - AVGV / vmx * (VY1 - VY0), X1, VY1 - AVGV / vmx * (VY1 - VY0), 'rgba(255,255,255,0.35)', 1.5, [6, 6]); label(px(75) + 22, VY0 + 6, `× ${num(VX, 1)} к обычному`, GOLD, eo(vA)); }
+  // вынос: скобка от минимума Азии до дна выноса
+  const swA = eo(seg(t, wordOf(6, /забирают/), 0.5)) * (1 - seg(t, A[12], 0.5));
+  if (swA > 0 && r > 75.6) {
+    const bx = px(75) + step * 0.9, ya = py(ASIA_LO), yb = py(SWEEP);
+    x.save(); x.globalAlpha = swA; x.strokeStyle = DNC; x.lineWidth = 2.5; x.beginPath(); x.moveTo(bx - 8, ya); x.lineTo(bx, ya); x.lineTo(bx, yb); x.lineTo(bx - 8, yb); x.stroke(); x.restore();
+    label(bx + 12, (ya + yb) / 2, `−${num(ASIA_LO - SWEEP, 1)} $ ВЫНОС`, DNC, swA);
+  }
+  // закрытие над уровнем и пузырь поглощения
+  const clA = eo(seg(t, wordOf(10, /закрывается/), 0.5)) * (1 - seg(t, A[12], 0.5));
+  if (clA > 0) { const yy = py(BARS[75].c); line(px(75) + bw / 2 + 4, yy, px(75) + bw / 2 + 40, yy, UPC, 3); label(px(75) + bw / 2 + 46, yy - 2, 'ЗАКРЫТИЕ НАД УРОВНЕМ', UPC, clA); }
+  const abA = eb(seg(t, wordOf(11, /поглощены/), 0.45));
+  if (abA > 0 && t < A[18]) {
+    const cx_ = px(75), cy_ = py(SWEEP) + 34, R = 28 * abA;
+    x.save(); x.fillStyle = `rgba(${UP_RGB},0.22)`; x.strokeStyle = UPC; x.lineWidth = 3; x.beginPath(); x.arc(cx_, cy_, R, 0, 7); x.fill(); x.stroke();
+    x.font = '800 20px IN'; x.fillStyle = TXT; x.textAlign = 'center'; x.textBaseline = 'middle'; x.globalAlpha = cl(abA); x.fillText(`${num(VX, 1)}×`, cx_, cy_ + 1); x.restore();
+    label(cx_ - 30, cy_ + 52, 'ПОГЛОЩЕНИЕ', UPC, cl(abA) * (1 - seg(t, A[12], 0.5)), 'center');
+  }
+  // план: вход, стоп, тейк (с шага 4)
+  const eA = seg(t, wordOf(13, /Вход/), 0.7), sA = seg(t, wordOf(14, /Стоп/), 0.7), tA = seg(t, wordOf(15, /Цель/), 0.7);
+  const xs = px(75.5);
+  if (eA > 0) { const ya = py(ENTRY + 1), yb = py(ENTRY - 1); x.fillStyle = `rgba(${GOLD_RGB},${0.28 * eo(eA)})`; x.fillRect(xs, ya, (X1 - xs) * eo(eA), yb - ya); line(xs, py(ENTRY), lerp(xs, X1, eo(eA)), py(ENTRY), GOLD, 2.5, null, 8); tag(py(ENTRY), num(ENTRY), GOLD, '#0A0B0E', eo(seg(t, wordOf(13, /Вход/) + 0.4, 0.3))); label(X1 - 12, py(ENTRY) + 30, 'ВХОД', GOLD, eo(seg(t, wordOf(13, /Вход/) + 0.3, 0.3)), 'right'); }
+  if (sA > 0) { const yy = py(STOP); x.fillStyle = `rgba(${DN_RGB},${0.10 * eo(sA)})`; x.fillRect(xs, py(ENTRY), (X1 - xs) * eo(sA), yy - py(ENTRY)); line(xs, yy, lerp(xs, X1, eo(sA)), yy, DNC, 2.5, null, 8); tag(yy, num(STOP), DNC, '#fff', eo(seg(t, wordOf(14, /Стоп/) + 0.4, 0.3))); label(X1 - 12, yy - 28, 'СТОП', DNC, eo(seg(t, wordOf(14, /Стоп/) + 0.3, 0.3)), 'right'); }
+  if (tA > 0) { const yy = py(TAKE); x.fillStyle = `rgba(${UP_RGB},${0.10 * eo(tA)})`; x.fillRect(xs, yy, (X1 - xs) * eo(tA), py(ENTRY) - yy); line(xs, yy, lerp(xs, X1, eo(tA)), yy, UPC, 2.5, null, 8); tag(yy, num(TAKE), UPC, '#04140F', eo(seg(t, wordOf(15, /Цель/) + 0.4, 0.3))); label(X1 - 12, yy + 30, 'ТЕЙК · УЗЕЛ ОБЪЁМА', UPC, eo(seg(t, wordOf(15, /узел/) + 0.1, 0.3)), 'right'); }
+  // путь сценария: от закрытия выноса — к входу — к цели; прошедшая часть сверяется с ценой (зелёный — совпало)
+  const rA = seg(t, wordOf(15, /Цель/) + 0.2, 1.6);
+  if (rA > 0 && t < A[18]) {
+    const RP = [[75.2, BARS[75].c], [76, ENTRY], [77.1, 3759], [77.7, 3756.8], [78.6, TAKE]].map(([i, p]) => [px(i), py(p)]);
+    const L = []; let tot = 0; for (let k = 1; k < RP.length; k++) { const d = Math.hypot(RP[k][0] - RP[k - 1][0], RP[k][1] - RP[k - 1][1]); L.push(d); tot += d; }
+    const draw = (upto, col, w) => { let left = upto; x.save(); x.strokeStyle = col; x.lineWidth = w; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(...RP[0]); let end = RP[0]; for (let k = 1; k < RP.length && left > 0; k++) { const f = Math.min(1, left / L[k - 1]); end = [lerp(RP[k - 1][0], RP[k][0], f), lerp(RP[k - 1][1], RP[k][1], f)]; x.lineTo(...end); left -= L[k - 1]; } x.stroke(); x.restore(); return end; };
+    const end = draw(tot * eo(rA), ROUTE, 3.5);
+    if (rA >= 1) { const a = RP[RP.length - 2], b = RP[RP.length - 1], ang = Math.atan2(b[1] - a[1], b[0] - a[0]); x.save(); x.fillStyle = ROUTE; x.translate(b[0], b[1]); x.rotate(ang); x.beginPath(); x.moveTo(6, 0); x.lineTo(-14, -9); x.lineTo(-14, 9); x.closePath(); x.fill(); x.restore(); }
+    // по мере появления свечей 76–78 путь за ними становится зелёным
+    if (r > 75.5) { const pastX = px(Math.min(r - 0.5, 78.6)); let acc = 0; for (let k = 1; k < RP.length; k++) { if (RP[k][0] <= pastX) acc += L[k - 1]; else { acc += L[k - 1] * cl((pastX - RP[k - 1][0]) / (RP[k][0] - RP[k - 1][0])); break; } } draw(acc, UPC, 4.5); }
+  }
+  // тейк взят
+  const hitT = wordOf(17, /тейк/), hA = seg(t, hitT, 0.5);
+  if (hA > 0 && t < A[18]) {
+    const yy = py(TAKE), cx_ = px(78); x.save(); x.globalAlpha = 1 - seg(t, hitT, 1.2); x.strokeStyle = UPC; x.lineWidth = 4; x.beginPath(); x.arc(cx_, yy, 20 + 60 * eo(hA), 0, 7); x.stroke(); x.restore();
+    label(cx_ - 20, yy - 48, `✓ ТЕЙК  +${TAKE - ENTRY} $`, UPC, eb(hA), 'center', 'rgba(4,20,15,0.95)');
+  }
+  // цена сейчас
+  const li = Math.min(BARS.length - 1, Math.ceil(r) - 1), lb = barAt(li, r);
+  if (lb) { const yy = py(lb.c), pa = 1 - seg(t, wordOf(13, /Вход/), 0.3) + seg(t, A[17], 0.3); line(X0, yy, X1, yy, 'rgba(255,255,255,0.22)', 1, [3, 5]); tag(yy, num(lb.c, 2), '#E9EAEC', '#0A0B0E', cl(pa)); }
+  x.restore();
+  if (dim > 0) { rr(CX0, CY0, CW, CH, 30); x.fillStyle = `rgba(4,5,7,${dim})`; x.fill(); }
+  x.restore();
+}
+
+// ---------- плашка под графиком ----------
+const CHIPS = [[3, 'Минимум Азии · 3 748', GOLD], [4, 'Ниже — стопы покупателей', GOLD], [6, 'Вынос · на 4,6 $ ниже минимума', DNC], [9, 'Объём × 2,5 к обычному', GOLD], [10, 'Закрытие обратно над 3 748', UPC], [11, 'Продажи поглощены', UPC],
+  [13, 'Вход 3 750', GOLD], [14, 'Стоп 3 742 · за выносом', DNC], [15, 'Цель 3 767 · узел объёма', UPC], [16, 'Риск 8 $ · цель 17 $ · 1 : 2', GOLD], [17, '✓ Тейк взят · +17 $', UPC]];
+function chip(t) {
+  if (t >= A[18]) return;
+  let k = -1; CHIPS.forEach((c, i) => { if (t >= A[c[0]] - 0.05) k = i; }); if (k < 0) return;
+  const [pi, text, col] = CHIPS[k], p = eb(seg(t, A[pi], 0.35));
+  x.save(); x.font = '700 30px IN'; const w = x.measureText(text).width + 64, h = 64; x.translate(W / 2, 1490); x.scale(0.9 + 0.1 * cl(p), 0.9 + 0.1 * cl(p)); x.globalAlpha = cl(p);
+  rr(-w / 2, -h / 2, w, h, h / 2); x.fillStyle = 'rgba(10,11,14,0.95)'; x.fill(); x.strokeStyle = col; x.lineWidth = 2.5; x.stroke();
+  x.fillStyle = col; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 0, 2); x.restore(); x.textBaseline = 'alphabetic';
+}
+
+// ---------- субтитры по словам ----------
+function captions(t) {
+  if (t >= OUT - 0.1) return;
+  let pi = -1; P.forEach((p, i) => { if (t >= p.t0 - 0.05) pi = i; }); if (pi < 0) return;
+  const p = P[pi]; if (t > p.t1 + 0.9 && pi < P.length - 1) return;
+  x.font = '600 54px ID'; const words = p.w.map(w => w[0]), lines = []; let cur = [];
+  for (let i = 0; i < words.length; i++) { const tr = [...cur, i].map(j => words[j]).join(' '); if (x.measureText(tr).width > W - 120 && cur.length) { lines.push(cur); cur = [i]; } else cur.push(i); }
+  if (cur.length) lines.push(cur);
+  const y0 = 1645 - (lines.length - 1) * 36;
+  lines.forEach((ln, li) => {
+    const full = ln.map(j => words[j]).join(' '); let px_ = W / 2 - x.measureText(full).width / 2;
+    for (const j of ln) {
+      const a = seg(t, p.w[j][1] - 0.05, 0.18), key = p.keys.includes(j), wd = words[j];
+      x.globalAlpha = 0.18 + 0.82 * a; x.fillStyle = key ? GOLD : TXT; x.textAlign = 'left'; x.fillText(wd, px_, y0 + li * 72 + (1 - eo(a)) * 6);
+      px_ += x.measureText(wd + ' ').width;
+    }
+  });
+  x.globalAlpha = 1;
+}
+function footer(t) {
+  if (t >= OUT - 0.1) return;
+  x.font = '500 22px IN'; x.fillStyle = '#4C525B'; x.textAlign = 'center'; x.fillText('@trai_agent_bot · обучающий разбор на истории · не финансовый совет', W / 2, 1860);
+}
+
+// ---------- итог: чек-лист ----------
+const CHECK = [[/диапазон/, 'Диапазон', 'минимум Азии и стопы под ним'], [/вынос/, 'Вынос', 'цена забирает стопы'], [/поглощение/, 'Поглощение', `объём ×${num(VX, 1)}, закрытие над уровнем`], [/вход/, 'Вход на возврате', 'стоп за выносом, цель — узел объёма']];
+function checklist(t) {
+  const a = seg(t, A[18], 0.5) * (1 - seg(t, A[19] - 0.2, 0.4)); if (a <= 0) return;
+  x.save(); x.globalAlpha = eo(a);
+  rr(80, 520, W - 160, 660, 32); x.fillStyle = 'rgba(12,14,18,0.96)'; x.fill(); x.strokeStyle = 'rgba(217,180,106,0.35)'; x.lineWidth = 2; x.stroke();
+  CHECK.forEach(([re, h, s], i) => {
+    const p = eb(seg(t, wordOf(18, re), 0.4)), yy = 640 + i * 140; if (p <= 0) return;
+    x.save(); x.globalAlpha = eo(a) * cl(p); x.translate((1 - cl(p)) * 30, 0);
+    x.fillStyle = `rgba(${UP_RGB},0.16)`; x.beginPath(); x.arc(160, yy, 30, 0, 7); x.fill(); x.strokeStyle = UPC; x.lineWidth = 3; x.stroke();
+    x.strokeStyle = UPC; x.lineWidth = 5; x.lineCap = 'round'; x.beginPath(); x.moveTo(146, yy + 1); x.lineTo(156, yy + 11); x.lineTo(175, yy - 11); x.stroke();
+    x.font = '700 44px ID'; x.fillStyle = TXT; x.textAlign = 'left'; x.fillText(h.toUpperCase(), 216, yy - 4);
+    x.font = '500 28px IN'; x.fillStyle = MUT; x.fillText(s, 216, yy + 38); x.restore();
+  });
+  x.restore();
+}
+// ---------- призыв: агенты TRAI ----------
+function cta(t) {
+  const a = seg(t, A[19], 0.5); if (a <= 0 || t >= OUT) return;
+  const out = seg(t, OUT - 0.35, 0.35);
+  x.save(); x.globalAlpha = eo(a) * (1 - out);
+  rr(80, 520, W - 160, 660, 32); x.fillStyle = 'rgba(12,14,18,0.96)'; x.fill(); x.strokeStyle = 'rgba(217,180,106,0.45)'; x.lineWidth = 2; x.stroke();
+  const items = [['find', 'Ищут вынос, объём и уровни', 'на живом графике золота'], ['plan', 'Рисуют план на графике', 'вход, стоп, тейк и путь цены'], ['bell', 'Пишут в Telegram', 'когда цена подходит к входу']];
+  const icon = (k, cx, cy) => { x.save(); x.strokeStyle = GOLD; x.fillStyle = GOLD; x.lineWidth = 5; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath();
+    if (k === 'find') { x.arc(cx - 5, cy - 5, 16, 0, 7); x.moveTo(cx + 7, cy + 7); x.lineTo(cx + 20, cy + 20); x.stroke(); }
+    else if (k === 'plan') { x.moveTo(cx - 22, cy + 16); x.lineTo(cx - 8, cy); x.lineTo(cx + 2, cy + 8); x.lineTo(cx + 20, cy - 16); x.stroke(); x.beginPath(); x.moveTo(cx + 22, cy - 18); x.lineTo(cx + 8, cy - 16); x.lineTo(cx + 20, cy - 4); x.closePath(); x.fill(); }
+    else { x.moveTo(cx - 16, cy + 10); x.lineTo(cx + 16, cy + 10); x.moveTo(cx - 12, cy + 10); x.bezierCurveTo(cx - 12, cy - 22, cx + 12, cy - 22, cx + 12, cy + 10); x.stroke(); x.beginPath(); x.arc(cx, cy + 16, 4, 0, 7); x.fill(); }
+    x.restore(); };
+  items.forEach(([ic, h, s], i) => {
+    const p = eb(seg(t, A[19] + 0.4 + i * 0.5, 0.4)), yy = 650 + i * 150; if (p <= 0) return;
+    x.save(); x.globalAlpha = eo(a) * cl(p) * (1 - out); x.translate((1 - cl(p)) * 30, 0);
+    rr(130, yy - 46, 92, 92, 24); x.fillStyle = 'rgba(217,180,106,0.12)'; x.fill(); icon(ic, 176, yy);
+    x.font = '700 40px ID'; x.fillStyle = TXT; x.textAlign = 'left'; x.fillText(h, 252, yy - 6); x.font = '500 28px IN'; x.fillStyle = MUT; x.fillText(s, 252, yy + 34); x.restore();
+  });
+  const fp = eb(seg(t, wordOf(20, /бесплатно/) - 0.1, 0.4));
+  if (fp > 0) { x.save(); x.globalAlpha = cl(fp) * (1 - out); x.font = '800 34px IN'; const tx = 'ПЕРВЫЙ АНАЛИЗ — БЕСПЛАТНО', w = x.measureText(tx).width + 70; x.translate(W / 2, 1110); x.scale(0.9 + 0.1 * cl(fp), 0.9 + 0.1 * cl(fp)); rr(-w / 2, -38, w, 76, 38); x.fillStyle = GOLD; x.fill(); x.fillStyle = '#0A0B0E'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(tx, 0, 2); x.restore(); }
+  x.restore();
+}
+
+// ---------- Утверждённая концовка (без изменений) ----------
+function logo(cx, cy, s) {
+  x.save(); x.translate(cx - 152 * s, cy - 152 * s); x.scale(s, s); x.translate(-104, -112);
+  x.strokeStyle = '#B8913F'; x.lineWidth = 18; x.lineCap = 'round'; x.beginPath(); x.moveTo(150, 168); x.lineTo(362, 168); x.moveTo(256, 168); x.lineTo(256, 362); x.moveTo(150, 168); x.lineTo(256, 266); x.moveTo(362, 168); x.lineTo(256, 266); x.stroke();
+  const gr = x.createRadialGradient(220, 210, 10, 256, 266, 230); gr.addColorStop(0, GOLD_HI); gr.addColorStop(0.55, GOLD); gr.addColorStop(1, GOLD_LO); x.fillStyle = gr;
+  [[150, 168, 32], [362, 168, 32], [256, 168, 22], [256, 266, 22], [256, 362, 38]].forEach(([px, py, r]) => { x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); });
+  x.restore();
+}
+function wordmark(cx, cy, s) {
+  x.save(); x.translate(cx - 338 * s, cy - 99 * s); x.scale(s, s); x.translate(14, 12);
+  x.strokeStyle = '#EFE3C4'; x.lineWidth = 26; x.lineJoin = 'miter'; x.lineCap = 'butt';
+  x.beginPath(); x.moveTo(0, 13); x.lineTo(150, 13); x.moveTo(75, 13); x.lineTo(75, 196); x.stroke();
+  x.beginPath(); x.moveTo(222, 196); x.lineTo(222, 13); x.lineTo(300, 13); x.arc(300, 65, 52, -Math.PI / 2, Math.PI / 2); x.lineTo(222, 117); x.moveTo(292, 117); x.lineTo(354, 196); x.stroke();
+  x.beginPath(); x.moveTo(420, 196); x.lineTo(492, 13); x.lineTo(498, 13); x.lineTo(570, 196); x.moveTo(448, 132); x.lineTo(542, 132); x.stroke();
+  x.beginPath(); x.moveTo(652, 52); x.lineTo(652, 196); x.stroke();
+  const gr = x.createRadialGradient(645, 8, 2, 652, 15, 26); gr.addColorStop(0, GOLD_HI); gr.addColorStop(0.55, GOLD); gr.addColorStop(1, GOLD_LO); x.fillStyle = gr; x.beginPath(); x.arc(652, 15, 22, 0, 7); x.fill();
+  x.restore();
+}
+function sceneOutro(t) {
+  const a = OUT; if (t < a) return;
+  const url = 'trai-agent.com', typeA = a + 0.1, per = 0.06, typed = Math.max(0, Math.min(url.length, Math.floor((t - typeA) / per) + 1));
+  const press = typeA + url.length * per + 0.08, pin = eb(seg(t, a, 0.22)), shrink = eo(seg(t, press, 0.25));
+  const bw = 900 - shrink * 340, bh = 130 - shrink * 30, by = 900 - shrink * 30, barA = cl(pin) * (1 - eo(seg(t, press + 0.1, 0.22)));
+  if (barA > 0) {
+    x.save(); x.globalAlpha = barA; x.translate(W / 2, by); x.scale(0.9 + 0.1 * cl(pin), 0.9 + 0.1 * cl(pin));
+    x.shadowColor = 'rgba(217,180,106,0.35)'; x.shadowBlur = 50; x.fillStyle = 'rgba(22,24,30,0.98)'; rr(-bw / 2, -bh / 2, bw, bh, bh / 2); x.fill(); x.shadowBlur = 0;
+    x.strokeStyle = 'rgba(217,180,106,0.45)'; x.lineWidth = 3; x.stroke();
+    x.strokeStyle = MUTED; x.lineWidth = 6; x.beginPath(); x.arc(-bw / 2 + 70, -6, 20, 0, 7); x.stroke(); x.beginPath(); x.moveTo(-bw / 2 + 84, 8); x.lineTo(-bw / 2 + 100, 24); x.stroke();
+    x.font = '700 60px IN'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = TXT; const s = url.slice(0, t >= typeA ? typed : 0);
+    x.fillText(s, -bw / 2 + 130, 2);
+    const blink = Math.floor(t * 2.2) % 2 === 0 || (t > typeA && t < press);
+    if (blink && t < press) { const cw = x.measureText(s).width; x.fillStyle = GOLD; x.fillRect(-bw / 2 + 136 + cw, -34, 6, 68); }
+    x.restore(); x.textBaseline = 'alphabetic';
+  }
+  const lp = eb(seg(t, press + 0.12, 0.38));
+  if (lp > 0) {
+    x.save(); x.globalAlpha = cl(lp);
+    const glow = x.createRadialGradient(W / 2, 800, 10, W / 2, 800, 520); glow.addColorStop(0, `rgba(217,180,106,${0.22 * cl(lp)})`); glow.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = glow; x.fillRect(0, 300, W, 1000);
+    logo(W / 2, 760 - (1 - cl(lp)) * 30, 0.85 * (0.85 + 0.15 * lp)); wordmark(W / 2, 1000, 0.62); x.restore();
+    const tp = eo(seg(t, press + 0.32, 0.25)), tag_ = J.tagline || 'ИИ-агенты для торговли золотом';
+    x.save(); x.globalAlpha = tp; x.textAlign = 'center'; const ts = fit(tag_, 600, 'IN', 40, 960); x.font = `600 ${ts}px IN`; x.fillStyle = TXT; x.fillText(tag_, W / 2, 1160);
+    x.font = '700 44px IN'; x.fillStyle = GOLD; x.fillText('trai-agent.com', W / 2, 1240); x.restore();
+  }
+}
+
+// ---------- кадр ----------
+window.render = t => {
+  bg(t);
+  if (t < OUT) {
+    const intro = eo(seg(t, 0, 0.6)), fade = 1 - seg(t, OUT - 0.3, 0.3);
+    x.save(); x.globalAlpha = intro * fade;
+    top(t); pills(t); headline(t);
+    x.save(); x.translate(0, (1 - eo(seg(t, 0.1, 0.8))) * 60); chart(t, t >= A[18] ? 0.75 * eo(seg(t, A[18], 0.5)) : 0); x.restore();
+    chip(t); checklist(t); cta(t); captions(t); footer(t);
+    x.restore();
+  }
+  sceneOutro(t);
+};
+await document.fonts.ready;
+for (const f of ['700 20px ID', '600 20px ID', '500 20px IN', '700 20px IN', '800 20px IN', '600 20px IN']) await document.fonts.load(f, 'Шаг 1234');
+READY(true);
+</script></body></html>
