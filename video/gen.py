@@ -343,9 +343,9 @@ def tts_eleven(text, lang, path):
 # ---------- Озвучка Gemini TTS (бесплатный ключ): весь текст одним куском, выразительно; время слов — Whisper ----------
 TTS_MODELS = [m for m in (os.environ.get('TTS_MODELS') or 'gemini-3.8-flash-lite-tts,gemini-3.1-flash-tts-preview,gemini-2.5-flash-preview-tts').split(',') if m]
 STYLE = {
-    'ru': 'Ты рассказчик популярного канала о рынках. Говори по-русски низким, мужественным, уверенным голосом — спокойно, но живо, как будто рассказываешь другу интересную историю: с интонацией, без монотонности и без крика. Первую фразу — с лёгким напряжением, чтобы зацепить. Темп быстрый и энергичный, как у ведущих коротких роликов: на запятых НЕ останавливайся, читай фразу на одном дыхании; короткая пауза — только на точке. Главную цифру чуть выдели голосом, без паузы перед ней. Очень чёткая дикция: каждое слово и каждую цифру произноси полностью, с первого звука. Между строками — короткая пауза. Читай ТОЛЬКО текст пользователя, ничего не добавляй.',
-    'en': 'You are the narrator of a popular markets channel. Speak English in a low, masculine, confident voice — calm but alive, like telling a friend a gripping story: natural intonation, never monotone, never shouting. Give the first line a touch of tension to hook the listener. Fast, energetic pace like top short-form narrators: do NOT stop at commas, read each sentence in one breath; brief pause only at periods. Lean slightly on key numbers without pausing before them. Crisp diction: pronounce every word fully from its first sound. Short pause between lines. Read ONLY the user text, add nothing.',
-    'uz': "Siz bozorlar haqidagi mashhur kanal hikoyachisisiz. O'zbek tilida past, erkakcha, ishonchli ovozda gapiring — xotirjam, lekin jonli, do'stingizga qiziqarli voqeani aytib berayotgandek: intonatsiya bilan, bir xil ohangda emas. Birinchi gapni biroz taranglik bilan ayting. Tez va jonli sur'atda gapiring, qisqa videolar boshlovchilari kabi: vergulda TO'XTAMANG, har bir gapni bir nafasda o'qing; qisqa pauza faqat nuqtada. Muhim raqamni ovoz bilan biroz ajrating, oldidan pauza qilmang. Har bir so'zni birinchi tovushidan boshlab aniq talaffuz qiling. Satrlar orasida qisqa pauza. FAQAT foydalanuvchi matnini o'qing, hech narsa qo'shmang.",
+    'ru': 'Ты рассказчик популярного канала о рынках. Говори по-русски низким, мужественным, уверенным голосом — спокойно, но живо, как будто рассказываешь другу интересную историю: с интонацией, без монотонности и без крика. Первую фразу — с лёгким напряжением, чтобы зацепить. Темп спокойный и размеренный, как у хорошего рассказчика: не торопись, держи интригу; короткая пауза на запятых, пауза подольше на точках. Перед главной цифрой — маленькая пауза, саму цифру выдели голосом. Очень чёткая дикция: каждое слово и каждую цифру произноси полностью, с первого звука. Между строками — короткая пауза. Читай ТОЛЬКО текст пользователя, ничего не добавляй.',
+    'en': 'You are the narrator of a popular markets channel. Speak English in a low, masculine, confident voice — calm but alive, like telling a friend a gripping story: natural intonation, never monotone, never shouting. Give the first line a touch of tension to hook the listener. Calm, unhurried storytelling pace: never rush, build intrigue; brief pauses at commas, longer pauses at periods. A tiny pause before the key number, then stress the number. Crisp diction: pronounce every word fully from its first sound. Short pause between lines. Read ONLY the user text, add nothing.',
+    'uz': "Siz bozorlar haqidagi mashhur kanal hikoyachisisiz. O'zbek tilida past, erkakcha, ishonchli ovozda gapiring — xotirjam, lekin jonli, do'stingizga qiziqarli voqeani aytib berayotgandek: intonatsiya bilan, bir xil ohangda emas. Birinchi gapni biroz taranglik bilan ayting. Xotirjam, shoshilmasdan, yaxshi hikoyachi kabi gapiring: qiziqishni saqlang; vergulda qisqa pauza, nuqtada uzunroq pauza qiling. Muhim raqamdan oldin kichik pauza qiling va raqamni ovoz bilan ajrating. Har bir so'zni birinchi tovushidan boshlab aniq talaffuz qiling. Satrlar orasida qisqa pauza. FAQAT foydalanuvchi matnini o'qing, hech narsa qo'shmang.",
 }
 
 
@@ -655,7 +655,7 @@ def voice_gemini(says, L, work):
         log('паузы между сценами не нашлись — режу в самых тихих местах')
     log('границы сцен:', ', '.join(f'{b:.2f}' for b in bounds), '· ожидались:', ', '.join(f'{e:.2f}' for e in expected))
     # куски по сценам → тишина по краям убрана, паузы внутри укорочены → склеиваем с ровной паузой между сценами
-    gap = float(os.environ.get('VOICE_LINE_GAP') or 0.34); max_gap = float(os.environ.get('VOICE_GAP') or 0.16)
+    gap = float(os.environ.get('VOICE_LINE_GAP') or 0.5); max_gap = float(os.environ.get('VOICE_GAP') or 0.3)  # 13.12: без спешки — естественные паузы
     cuts = [0.0] + list(bounds) + [total]; parts, toks_out, t = [], [], 0.0
     for i in range(len(says)):
         sg = a[int(cuts[i] * SR):int(cuts[i + 1] * SR)]
@@ -670,8 +670,8 @@ def voice_gemini(says, L, work):
         parts.append(sg); t += d_
         if i < len(says) - 1: parts.append(np.zeros(int(gap * SR))); t += gap
     a = np.concatenate(parts) if parts else a
-    tempo = float(os.environ.get('VOICE_TEMPO') or 1.04)
-    if len(a) / SR > 52: tempo = max(tempo, min(1.12, len(a) / SR / 48))  # совсем длинно — чуть быстрее, без изменения высоты голоса
+    tempo = float(os.environ.get('VOICE_TEMPO') or 1.0)
+    if len(a) / SR > 110: tempo = max(tempo, min(1.08, len(a) / SR / 105))  # только если совсем длинно; по времени ролик не ограничиваем
     if tempo > 1.001:
         tmp, dst = os.path.join(work, 'vo_t0.wav'), os.path.join(work, 'vo_t1.wav'); _wav(tmp, a)
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', tmp, '-filter:a', f'atempo={tempo:.3f}', '-ar', str(SR), '-ac', '1', dst], check=True)
@@ -982,7 +982,7 @@ SCHEMA2 = {'type': 'OBJECT', 'required': ['topic', 'category', 'asset', 'scenes'
 RULES2 = '''Ты сценарист и режиссёр коротких вертикальных роликов (Shorts, Reels, TikTok) аккаунта TRAI о рынках.
 Стиль — строгий, «данные на экране»: тёмный фон, настоящие графики, крупные числа, без персонажей. Каждый ролик — законченная ИСТОРИЯ с началом и концом.
 
-СТРУКТУРА (8–10 сцен, 40–50 секунд — диктор читает бодро):
+СТРУКТУРА (10–12 сцен, 60–80 секунд — диктор рассказывает спокойно, с интригой; главное — чтобы досмотрели):
 1. hook — крючок за 2–3 секунды: самое сильное число или факт. Утверждение, от которого хочется досмотреть (не «знаете ли вы»).
 2. Что случилось — candles (настоящий график актива с отметкой события) и/или headline (новость: издание, дата, суть своими словами).
 3–5. Почему — chain (2–4 звена «причина → следствие»), counter / versus / bars / grid / ring / timeline с ключевыми цифрами.
@@ -1024,7 +1024,7 @@ RULES2 = '''Ты сценарист и режиссёр коротких вер�
   kicker «Напиши в комментариях»; cta «пришлю разбор и уровни»; say «Напиши в комментариях NVDA — пришлю разбор.» (на нужном языке).
 
 ТЕКСТЫ (ru, en, uz — узбекский латиницей, современный):
-- say — что говорит диктор: 1–2 коротких предложения, 8–20 слов. Весь текст: русский 95–120 слов, английский 90–115, узбекский 80–100.
+- say — что говорит диктор: 1–2 коротких предложения, 8–20 слов. Весь текст: русский 140–180 слов, английский 135–170, узбекский 120–155.
   Живо, разговорно, как рассказчик популярного канала о рынках: интрига в начале, фразы короткие, без длинных перечислений через запятые.
   ЧИСЛА В РЕЧИ — КРУГЛЫЕ И ПРОСТЫЕ: «почти 104 пункта», «около 3900 долларов», «на 19%». Дробей вроде «103,69» в речи нет — точное число покажи на экране.
   Названия бирж и сайтов в речи не произноси (издание — только «по данным Reuters», если это важно).
@@ -1113,7 +1113,7 @@ STOP_WORDS = ['шпион', 'любовн', 'интим', 'арестова', '�
 
 def make_script_story(facts, short=False):
     msg = (RULES_SHORT if short else RULES2) + '\n\nИССЛЕДОВАНИЕ:\n' + facts
-    MIN, WMAX = (4, 55) if short else (5, 128)
+    MIN, WMAX = (4, 55) if short else (5, 195)
     gc = {'temperature': 0.8, 'maxOutputTokens': 20000, 'responseMimeType': 'application/json'}
     def parse(t):
         j = json.loads(t.strip().removeprefix('```json').removeprefix('```').removesuffix('```'))
@@ -1139,12 +1139,12 @@ def make_script_story(facts, short=False):
         log(f'сценарий короткий (попытка {att + 1}, {model}, сцен: {n}, {c.get("finishReason")}): {txt[:300]!r}')
         time.sleep(15)
     if not sc: raise RuntimeError('слишком короткий сценарий')
-    for _ in range(2):  # длина: 40–50 секунд речи
+    for _ in range(2):  # длина: 60–80 секунд речи (13.12: по времени не ограничиваемся, главное — интерес)
         wl = [len((x.get('ru') or {}).get('say', '').split()) for x in sc['scenes']]
         if sum(wl) <= WMAX and max(wl) <= (16 if short else 24): break
         log(f'сценарий длинный ({sum(wl)} слов, самая длинная фраза {max(wl)}) — сокращаю')
         msg2 = (('Сократи этот сценарий: ровно 4 сцены, каждая фраза say — 7–14 слов, весь русский текст 35–48 слов (английский и узбекский — так же коротко). ' if short else
-                 'Сократи этот сценарий: каждая фраза say — 8–20 слов, весь русский текст 95–120 слов (английский и узбекский — так же коротко). ') +
+                 'Сократи этот сценарий: каждая фраза say — 8–20 слов, весь русский текст 140–180 слов (английский и узбекский — так же). ') +
                 'Сохрани историю, цифры, интригу, типы сцен и все остальные поля; beats и keys должны остаться словами из нового say. Верни тот же JSON.\n\n' + json.dumps(sc, ensure_ascii=False))
         try:
             t2, _, _ = gemini({'contents': [{'role': 'user', 'parts': [{'text': msg2}]}], 'generationConfig': {**gc, 'responseSchema': SCHEMA2}}, timeout=240)
@@ -1320,7 +1320,7 @@ tint — цвет света сцены по смыслу: red — падени�
 
 ТЕКСТЫ (ru, en, uz — узбекский латиницей, современный):
 - say — что говорит диктор: одно предложение, 6–16 слов. ЧИСЛА В РЕЧИ — КРУГЛЫЕ И ПРОСТЫЕ: «почти 104 пункта», «около 3900 долларов», «на 19%», «92 процента».
-  Никогда не произноси дроби вроде «103,69» или «0,4 процента» — точное число покажи на карточке (stat, chart). Названия бирж, сайтов и изданий в say не произноси — издание пиши на карточке news. Весь русский текст 95–120 слов, английский 90–115, узбекский 80–100.
+  Никогда не произноси дроби вроде «103,69» или «0,4 процента» — точное число покажи на карточке (stat, chart). Названия бирж, сайтов и изданий в say не произноси — издание пиши на карточке news. Весь русский текст 140–180 слов, английский 135–170, узбекский 120–155.
   Разговорно и живо. Каждая фраза связана с предыдущей словами-связками («из-за этого», «и тогда», «но», «а значит»). Ни одной лишней детали: если факт не двигает историю — выкинь.
   Числа цифрами, проценты «12%». Не пиши значок $ и сокращения (млн, млрд) в say — «75 тысяч долларов», «1,3 миллиарда долларов».
 - beats — 1–3 слова ИЗ say этой сцены (точно как в тексте), на которых появляется следующий элемент (уведомление, звено, бейдж). Для одиночной вещи — 1–2 слова.
@@ -1341,7 +1341,7 @@ EDITOR3 = '''Ты строгий главный редактор финансо�
 2. СЛУХИ: никаких обвинений, расследований против людей, личной жизни, «предполагаемых» связей, шпионажа, арестов — на любом языке. Только рынок: цены, решения, отчёты, официальные заявления.
 3. ЦЕПОЧКА: каждая сцена продолжает предыдущую (что → почему → и тогда → но → что дальше). Нет прыжков и повторов. Если связи нет — добавь связку в say или переставь сцены.
 4. КРЮЧОК: первая фраза — самый сильный факт, 6–12 слов, без вступлений.
-5. ЛИШНЕЕ И ПОНЯТНОСТЬ: выкинь воду и детали, которые не двигают историю. Каждый термин объяснён простыми словами, есть сцена «что это значит для обычного человека». Каждая фраза say — 6–16 слов; весь русский текст 95–120 слов.
+5. ЛИШНЕЕ И ПОНЯТНОСТЬ: выкинь воду и детали, которые не двигают историю. Каждый термин объяснён простыми словами, есть сцена «что это значит для обычного человека». Каждая фраза say — 6–16 слов; весь русский текст 140–180 слов.
 11. КАРТОЧКИ: head у news — короткий заголовок (до 10 слов), не копия say; src у news заполнен изданием; у quote есть who и head; у chart есть value на случай, если графика не будет.
 6. ДАННЫЕ СЦЕН: у каждой сцены заполнены поля для её типа (у chart — symbol, у stat — value, у chain — items, у calendar — event_date и т.д.). Если данных нет в фактах — смени тип сцены.
 7. beats и keys — слова, которые точно есть в say этой сцены.
@@ -1355,7 +1355,7 @@ bars — values и items; chain, timeline — items; checklist — list; headlin
 8. Узбекский — латиницей, современный и естественный; английский — естественный.
 9. РЕЧЬ: числа в say круглые и простые; дробей вроде «103,69» в речи нет — точное число остаётся на экране. Длинных перечислений через запятые нет.
 10. РАЗНООБРАЗИЕ: не больше двух headline, минимум 5 разных типов сцен, подряд нет двух одинаковых типов.
-11. ПОНЯТНОСТЬ: каждый термин объяснён простыми словами, есть сцена «что это значит для обычного человека». Весь русский текст 95–120 слов. Жаргона профи (P/E, мультипликатор, поддержка, сопротивление, базисные пункты, доходность) нет — замени простыми словами.
+11. ПОНЯТНОСТЬ: каждый термин объяснён простыми словами, есть сцена «что это значит для обычного человека». Весь русский текст 140–180 слов. Жаргона профи (P/E, мультипликатор, поддержка, сопротивление, базисные пункты, доходность) нет — замени простыми словами.
 12. ЧИСЛА СОГЛАСОВАНЫ: цены и уровни одного актива одного порядка (уровень 35 при цене 360 — ошибка: исправь по исследованию или убери). Все числа сцены совпадают с числами в say.
 13. ДАННЫЕ: не удаляй сцены и не стирай числа и пункты (value, pct, values, items, list) — только исправляй их.''')
 
@@ -1370,10 +1370,10 @@ SHORT_STRUCT = """СТРУКТУРА КОРОТКОГО РОЛИКА (ровно
 def _short(text, kind):
     if kind == 'rules': a, b = text.index('СТРУКТУРА ('), text.index('Каждая сцена отвечает'); t = text[:a] + SHORT_STRUCT + text[b:]
     else: t = text
-    for x, y in (('Весь текст: русский 95–120 слов, английский 90–115, узбекский 80–100.', 'Весь текст: русский 35–48 слов, английский 33–45, узбекский 28–40.'),
+    for x, y in (('Весь текст: русский 140–180 слов, английский 135–170, узбекский 120–155.', 'Весь текст: русский 35–48 слов, английский 33–45, узбекский 28–40.'),
                  ('1–2 коротких предложения, 8–20 слов.', 'одно предложение, 7–14 слов.'),
                  ('обязательно одна сцена «что это значит для обычного человека»', 'сцена 3 — «что это значит для обычного человека»'),
-                 ('минимум 5 разных типов сцен', '4 сцены разных типов'), ('Весь русский текст 95–120 слов.', 'Весь русский текст 35–48 слов, ровно 4 сцены.'), ('95–120 слов', '35–48 слов'), ('6–16 слов', '7–14 слов'), ('6–12 слов', '6–10 слов')):
+                 ('минимум 5 разных типов сцен', '4 сцены разных типов'), ('Весь русский текст 140–180 слов.', 'Весь русский текст 35–48 слов, ровно 4 сцены.'), ('140–180 слов', '35–48 слов'), ('6–16 слов', '7–14 слов'), ('6–12 слов', '6–10 слов')):
         t = t.replace(x, y)
     return t
 RULES_SHORT = _short(RULES2, 'rules')
@@ -1673,6 +1673,22 @@ def art_of(script):
     return 'candles'
 
 
+def num_dec(v):
+    # сколько знаков после запятой у числа на самом деле (4.25 → 2, 4.3 → 1, 21 → 0), не больше двух
+    try: f = float(v)
+    except Exception: return 0
+    return 0 if f.is_integer() else min(2, len(repr(abs(f)).split('.')[1].rstrip('0')))
+
+
+def unit_of(say, value, prefix, suffix):
+    # диктор говорит «21 процент», а на экране «21» — подставляем знак из текста фразы (владелец 13.12)
+    if prefix or suffix or value is None: return prefix, suffix
+    t = (say or '').lower()
+    if re.search(r'\d\s*%|процент|percent|foiz', t): return prefix, '%'
+    if re.search(r'\$\s*\d|доллар|dollar', t) and not re.search(r'млрд|миллиард|billion|mlrd|трлн|trillion', t): return '$', suffix
+    return prefix, suffix
+
+
 def scene_data2(s, L, script):
     t = s.get(L) or {}; ty = s.get('type') or 'counter'
     if not has_data(s): ty = 'hook'  # пустую сцену не показываем: крупный заголовок + иллюстрация
@@ -1682,7 +1698,7 @@ def scene_data2(s, L, script):
     if ty == 'hook' and s.get('type') != 'hook': s = {**s, 'value': s.get('value') if s.get('type') == 'counter' else None}
     if ty == 'hook':
         d.update(label=g('label'), prefix=g('prefix'), suffix=g('suffix'), dir=s.get('dir') or 'none')
-        if s.get('value') is not None: d['value'] = s['value']; d['decimals'] = s.get('decimals') or (0 if float(s['value']).is_integer() else 1)
+        if s.get('value') is not None: d['value'] = s['value']; d['decimals'] = max(s.get('decimals') or 0, num_dec(s['value'])); d['prefix'], d['suffix'] = unit_of(t.get('say'), s['value'], d.get('prefix'), d.get('suffix'))
         if s.get('from') is not None: d['from'] = s['from']
         qq = quotes(sym, '1mo', '1d') if sym else None
         if qq: d['series'] = [b[4] for b in qq['bars']][-40:]
@@ -1711,7 +1727,8 @@ def scene_data2(s, L, script):
         else:
             d.update(type='hook', label=g('mark_label'), dir=s.get('dir') or 'none')
     elif ty == 'counter':
-        d.update(value=s.get('value') or 0, decimals=s.get('decimals') or 0, label=g('label'), prefix=g('prefix'), suffix=g('suffix'), tone=s.get('tone') or '')
+        d.update(value=s.get('value') or 0, decimals=max(s.get('decimals') or 0, num_dec(s.get('value') or 0)), label=g('label'), prefix=g('prefix'), suffix=g('suffix'), tone=s.get('tone') or '')
+        d['prefix'], d['suffix'] = unit_of(t.get('say'), d['value'], d['prefix'], d['suffix'])
         if s.get('from') is not None: d['from'] = s['from']
         if s.get('ref_value'):
             gap = (d['value'] / s['ref_value'] - 1) * 100
@@ -1915,6 +1932,20 @@ MOCK2 = {'v': 2, 'topic': 'Биткоин падает пятую неделю �
          ]}
 
 
+def one_lang(script, L, n, stamp, a, src, made, final):
+    # один язык: ролик → Telegram. False — не вышел голос из-за лимита Gemini (повторим в конце, сообщение об ошибке — только после повтора)
+    try:
+        path, dur = make_video(script, L, n, stamp, mock=a.mock)
+        p = (script.get('post') or {}).get(L) or {}
+        qn = getattr(make_video, 'notes', [])
+        cap = f'{script["topic"]} · {L.upper()} · {dur:.0f} с' + (f'\n⚠️ Проверь: {"; ".join(qn)}' if qn else '') + f'\n\n{p.get("caption", "")}\n{p.get("hashtags", "")}\n\nИсточники: {", ".join(src) or "—"}'
+        tg_send(path, cap); made.append(path); return True
+    except Exception as e:
+        log(f'ошибка ({L}):', e)
+        if not final and ('Gemini TTS' in str(e) or 'озвучка' in str(e)): return False
+        tg_text(f'TRAI видео: не получилось собрать {L.upper()} «{script["topic"]}»: {e}'); return True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--length', default=os.environ.get('VIDEO_LENGTH') or '', choices=['', 'full', 'short'])  # short — 15–20 с: одна мысль, один факт, призыв
@@ -1966,15 +1997,15 @@ def main():
                 json.dump({'facts': facts, 'sources': src, 'script': script}, open(os.path.join(OUTDIR, f'script_{stamp}_{n}.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
             log('сценарий:', script['topic'])
             for k, sc_ in enumerate(script['scenes']): log(f'  {k + 1}. {sc_["type"]}: {(sc_.get("ru") or {}).get("say", "")}')
-            for L in langs:
-                try:
-                    path, dur = make_video(script, L, n, stamp, mock=a.mock)
-                    p = (script.get('post') or {}).get(L) or {}
-                    qn = getattr(make_video, 'notes', [])
-                    cap = f'{script["topic"]} · {L.upper()} · {dur:.0f} с' + (f'\n⚠️ Проверь: {"; ".join(qn)}' if qn else '') + f'\n\n{p.get("caption", "")}\n{p.get("hashtags", "")}\n\nИсточники: {", ".join(src) or "—"}'
-                    tg_send(path, cap); made.append(path)
-                except Exception as e:
-                    log(f'ошибка ({L}):', e); tg_text(f'TRAI видео: не получилось собрать {L.upper()} «{script["topic"]}»: {e}')
+            retry = []
+            for L in langs + ['_retry']:
+                if L == '_retry':
+                    if not retry: break
+                    log('повтор языков после паузы (лимит озвучки):', ', '.join(retry)); time.sleep(int(os.environ.get('TTS_RETRY_WAIT') or 120))
+                    tts_gemini_whole.dead = set()
+                    for L2 in retry: one_lang(script, L2, n, stamp, a, src, made, final=True)
+                    break
+                if not one_lang(script, L, n, stamp, a, src, made, final=False): retry.append(L)
             hist.append({'date': stamp, 'format': fmt, 'topic': script['topic'], 'category': script.get('category', ''), 'asset': script.get('asset', '')})
             done += 1
         except Exception as e:

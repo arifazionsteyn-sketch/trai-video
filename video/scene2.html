@@ -611,10 +611,10 @@ function subs(t) {
     const end = nx && nx.w[0][1] - lastW < 1.4 ? nx.w[0][1] - LEAD : lastW + 0.7;
     if (t < st || t >= end) continue;
     x.textBaseline = 'middle'; x.font = '800 62px IN';
-    const sp = 18, maxW = MASC ? 760 : 940, rows = [[]]; let w = 0;
+    const sp = 18, maxW = MASC ? 700 : 940, rows = [[]]; let w = 0;
     s.w.forEach(([wd], i) => { const ww = x.measureText(wd).width + (i === s.key ? 32 : 0); if (w + ww > maxW && rows.at(-1).length) { rows.push([]); w = 0; } rows.at(-1).push({ wd, i, ww }); w += ww + sp; });
     rows.forEach((r, ri) => {
-      const rw = r.reduce((q, o) => q + o.ww, 0) + sp * (r.length - 1); let cx = SUBX - rw / 2; const cy = 1540 + ri * 88;
+      const rw = r.reduce((q, o) => q + o.ww, 0) + sp * (r.length - 1); let cx = subX(t) - rw / 2; const cy = 1540 + ri * 88;
       for (const o of r) {
         const p = eb(seg(t, s.w[o.i][1] - LEAD, 0.12)); if (p <= 0) { cx += o.ww + sp; continue; }
         x.save(); x.globalAlpha = cl(p * 1.6); x.translate(cx + o.ww / 2, cy + (1 - cl(p)) * 12); const sc = 0.9 + 0.1 * p; x.scale(sc, sc);
@@ -678,7 +678,16 @@ function sceneOutro(t) {
 // в начале каждой сцены — короткий жест под её смысл (показывает на график, удивляется цифре, думает над цепочкой, радуется в конце).
 // Субтитры сдвинуты вправо, чтобы не наезжать на него. Выключить: переменная MASCOT=0 (J.mascot = false).
 const MASC = J.mascot !== false && Array.isArray(J.mouth);
-const SUBX = MASC ? 615 : W / 2;
+// 13.12 (владелец): крупнее и не стоит на месте — на каждой новой сцене переходит на другую сторону (вприпрыжку),
+// на месте покачивается и переминается; субтитры уходят на свободную сторону вместе с ним.
+const MX = [190, 840], STEP_T = 1.0;
+function mPos(t) {
+  let si = -1; J.scenes.forEach((s, i) => { if (t >= s.start - 0.2) si = i; });
+  const side = i => (i < 0 ? 0 : i % 2), cur = side(si), prev = side(si - 1), st = si >= 0 ? J.scenes[si].start - 0.2 : 0, p = si > 0 ? eio(seg(t, st, STEP_T)) : 1;
+  const x0 = MX[prev], x1 = MX[cur], walking = si > 0 && p > 0 && p < 1 && x0 !== x1;
+  return { x: x0 + (x1 - x0) * p, p, walking, dir: Math.sign(x1 - x0), side: prev + (cur - prev) * p };
+}
+const subX = t => (MASC ? 645 - 420 * mPos(t).side : W / 2);
 const MP = ['talk', 'point', 'wow', 'think', 'happy', 'worry'], MLV = [null, 0, .15, .3, .45, .6, .75, .9], MLID = [0, .55, 1], MIMG = {};
 const mascotWait = !MASC ? Promise.resolve() : import('./mascot/slitok.js').then(({ slitok }) => Promise.all(MP.flatMap(p => MLV.flatMap((m, mi) => MLID.map((l, li) => new Promise(res => {
   const im = new Image(); im.onload = () => { MIMG[`${p}|${mi}|${li}`] = im; res(); }; im.onerror = () => res();
@@ -697,10 +706,13 @@ function mascot(t) {
   let lid = 0; for (const b of BLINK) { const q = seg(t, b, 0.2); if (q > 0 && q < 1) lid = Math.max(lid, 1 - Math.abs(q * 2 - 1)); }
   const li = pose === 'happy' ? 0 : lid > 0.7 ? 2 : lid > 0.25 ? 1 : 0;
   const im = MIMG[`${pose}|${mi}|${li}`] || MIMG[`${pose}|0|0`] || MIMG['talk|1|0']; if (!im) return;
-  const k = 0.82 + 0.18 * eb(seg(t, 0.1, 0.5)), bump = sc0 ? Math.sin(Math.PI * seg(t, sc0.start, 0.3)) : 0;
-  const bob = Math.sin(t * 2.0) * 4, br = Math.sin(t * 2.6) * 0.012, w = 210 * k, h = 245 * k, cx = 122, by = 1590;
+  const k = 0.82 + 0.18 * eb(seg(t, 0.1, 0.5)), bump = sc0 ? Math.sin(Math.PI * seg(t, sc0.start, 0.3)) : 0, mp = mPos(t);
+  // шаги: три прыжка за переход, наклон вперёд по ходу; на месте — дыхание, покачивание и лёгкое переминание
+  const hop = mp.walking ? Math.abs(Math.sin(Math.PI * 3 * mp.p)) * 46 : 0, lean = mp.walking ? 0.1 * mp.dir * Math.sin(Math.PI * mp.p) : 0.035 * Math.sin(t * 1.3);
+  const shuffle = mp.walking ? 0 : Math.sin(t * 0.9) * 14, land = mp.walking ? Math.max(0, Math.cos(Math.PI * 3 * mp.p)) ** 6 * 0.06 : 0;
+  const bob = Math.sin(t * 2.0) * 5, br = Math.sin(t * 2.6) * 0.014, w = 300 * k, h = 350 * k, cx = mp.x + shuffle, by = 1600;
   x.save(); x.globalAlpha = fa * cl(seg(t, 0.05, 0.35) * 1.4);
-  x.translate(cx, by + bob); x.scale(1 + 0.035 * bump - br * 0.5, 1 - 0.035 * bump + br);
+  x.translate(cx, by + bob - hop); x.rotate(lean); x.scale(1 + 0.035 * bump - br * 0.5 + land, 1 - 0.035 * bump + br - land);
   x.drawImage(im, -w / 2, -h, w, h); x.restore();
 }
 
