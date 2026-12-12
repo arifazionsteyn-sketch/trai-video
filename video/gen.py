@@ -527,6 +527,159 @@ def safe_cut(a, first, heard):
     return (lo + k + 480) / SR
 
 
+# ---------- Голос Gemini → сцены (13.12) ----------
+# Раньше границы сцен и время слов брались из распознавания речи (Whisper) по всему ролику. На узбекском оно почти не работает,
+# и из-за ошибок: субтитры расходились с голосом, сцены переключались невпопад (одна картинка висела, потом несколько пролетали),
+# а «лишняя речь в начале» вырезалась по ошибочному времени вместе с началом настоящей фразы.
+# Теперь: границы сцен — по паузам в самом звуке (модель делает паузу между строками), ближайшим к ожидаемым местам;
+# время слов внутри сцены — распознаванием только для ru/en (WHISPER_LANGS), для остальных — по длине слов.
+WHISPER_LANGS = set((os.environ.get('WHISPER_LANGS') or 'ru,en').split(','))
+
+
+def word_weight(w):
+    # «вес» слова ≈ сколько времени его произносить: цифры и знаки читаются длинно («12%» — «двенадцать процентов»)
+    n = sum(3 if ch.isdigit() else 6 if ch in '%$€₽' else 1 for ch in re.sub(r'[^\w%$€₽]', '', w))
+    return max(1, n) + 1.5
+
+
+def _rms10(a):
+    win = int(0.01 * SR); n = len(a) // win
+    return np.sqrt(np.mean(a[:n * win].reshape(n, win) ** 2, axis=1)) if n else np.zeros(0)
+
+
+def silences(a, min_len=0.16):
+    # паузы внутри речи: [(середина, длина)] в секундах
+    rms = _rms10(a)
+    if not len(rms): return []
+    thr = max(float(np.percentile(rms, 95)) * 0.06, 0.003); sil = rms < thr; out, i, n = [], 0, len(sil)
+    while i < n:
+        j = i
+        while j < n and sil[j] == sil[i]: j += 1
+        if sil[i] and i > 0 and j < n and (j - i) * 0.01 >= min_len: out.append(((i + j) / 2 * 0.01, (j - i) * 0.01))
+        i = j
+    return out
+
+
+def pick_bounds(cands, expected, total):
+    # выбираем по одной паузе на каждую границу сцены, по порядку: ближе к ожидаемому месту и подлиннее
+    E, C = len(expected), len(cands)
+    if not E: return []
+    if C < E: return None
+    sc = max(0.6, total / (E + 1) * 0.35); INF = float('inf')
+    cost = [[((cands[c][0] - expected[i]) / sc) ** 2 - 0.8 * min(cands[c][1], 0.6) for c in range(C)] for i in range(E)]
+    dp = [[INF] * C for _ in range(E)]; back = [[-1] * C for _ in range(E)]
+    dp[0] = cost[0][:]
+    for i in range(1, E):
+        best, bi = INF, -1
+        for c in range(C):
+            if c > 0 and dp[i - 1][c - 1] < best: best, bi = dp[i - 1][c - 1], c - 1
+            if bi >= 0 and best < INF: dp[i][c] = best + cost[i][c]; back[i][c] = bi
+    c = min(range(C), key=lambda k: dp[E - 1][k])
+    if dp[E - 1][c] == INF: return None
+    res = [c]
+    for i in range(E - 1, 0, -1): c = back[i][c]; res.append(c)
+    return [cands[k][0] for k in reversed(res)]
+
+
+def speech_end(a):
+    # конец речи по звуку (без распознавания): последний громкий кадр, похожий на речь, а не на ровный шум
+    win = int(0.02 * SR); peak = float(np.abs(a).max()) or 1.0
+    for i in range(len(a) - win, 0, -win // 2):
+        f = a[i:i + win]
+        if np.sqrt(np.mean(f ** 2)) < peak * 0.03: continue
+        sp = np.abs(np.fft.rfft(f * np.hanning(win))) + 1e-9
+        if np.exp(np.mean(np.log(sp))) / np.mean(sp) < 0.35: return (i + win) / SR
+    return len(a) / SR
+
+
+def _wav(path, arr):
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(arr, -1, 1) * 32767).astype('<i2').tobytes())
+
+
+def _prop_times(ws, dur, lead=0.08, tail=0.08):
+    # время слов по их «весу» внутри куска речи
+    wt = [word_weight(w) for w in ws]; tot = sum(wt) or 1; acc, out, span = 0.0, [], max(0.2, dur - lead - tail)
+    for x_ in wt: out.append(lead + span * acc / tot); acc += x_
+    return out
+
+
+def voice_gemini(says, L, work):
+    """Голос всего ролика одним куском (одна интонация, один голос) → куски по сценам.
+    Возвращает (звук, [(слово, время, номер сцены)], длительность речи)."""
+    p = os.path.join(work, 'vo_all.wav')
+    idx = [i for i, sy in enumerate(says) if words_of(sy)]  # сцены без текста не озвучиваем (у них нет и границы в звуке)
+    says = [says[i] for i in idx]; wsay = [words_of(sy) for sy in says]; toks = [w for ws in wsay for w in ws]
+    if not toks: raise RuntimeError('нет текста для озвучки')
+    use_wh = L in WHISPER_LANGS; W_ = sum(word_weight(w) for w in toks); exp_dur = W_ / 15.0
+    heard = []
+    for att in range(3):
+        tts_gemini_whole(says, L, p); a0 = read_wav(p)
+        # голос иногда обрывается на середине (модель прочитала половину) или добавляет лишнее: проверяем и переозвучиваем
+        if use_wh:
+            heard = whisper_words(p, L); ok_ = len(heard) >= len(toks) * 0.82
+        else:
+            d_ = speech_end(a0); ok_ = 0.5 * exp_dur <= d_ <= 2.2 * exp_dur
+        if ok_: break
+        log(f'озвучка {L} неполная или с лишним (попытка {att + 1}) — переозвучиваю тем же голосом'); time.sleep(5)
+    else: raise RuntimeError('озвучка неполная после 3 попыток')
+    a, off = trim(a0)
+    # конец речи: ru/en — по распознаванию, остальные — по звуку; шум/«жужжание» после речи обрезаем
+    le = (getattr(whisper_words, 'last_end', None) - off) if use_wh and getattr(whisper_words, 'last_end', None) else speech_end(a)
+    end = tail_cut(a, le)
+    if end < len(a) / SR: a = a[:int(end * SR)].copy(); log(f'хвост после речи обрезан на {end:.2f} с')
+    nf = int(0.06 * SR); a[-nf:] *= np.linspace(1, 0, nf)
+    # лишняя речь перед текстом (модель прочитала инструкцию) — только там, где распознаванию можно верить, и только по тишине
+    tm = None
+    if use_wh:
+        heard = [[w, max(0.0, t_ - off)] for w, t_ in heard]
+        tm = align_text(toks, heard, len(a) / SR)
+        import difflib
+        hit = sum(b.size for b in difflib.SequenceMatcher(None, [norm(t) for t in toks], [norm(w) for w, _ in heard], autojunk=False).get_matching_blocks())
+        early = [w for w, st in heard if st < tm[0] - 0.4]
+        cut = safe_cut(a, tm[0], heard) if len(early) >= 2 and hit >= len(toks) * 0.6 else 0.0
+        if cut > 0:
+            log(f'вырезаю {cut:.2f} с лишней речи в начале'); a = a[int(cut * SR):].copy(); n_ = int(0.01 * SR); a[:n_] *= np.linspace(0, 1, n_); tm = [max(0.0, x_ - cut) for x_ in tm]
+        if hit < len(toks) * 0.5: tm = None  # распознавание не совпало с текстом — не опираемся на него
+    # ожидаемые границы сцен: по распознаванию (ru/en) или по длине слов
+    total = len(a) / SR; firsts = np.cumsum([0] + [len(ws) for ws in wsay])[:-1]
+    if tm: expected = [tm[int(i)] - 0.12 for i in firsts[1:]]
+    else:
+        cw = np.cumsum([sum(word_weight(w) for w in ws) for ws in wsay]); t0, T = 0.18, max(0.5, total - 0.30)
+        expected = [t0 + T * float(c) / float(cw[-1]) for c in cw[:-1]]
+    bounds = pick_bounds(silences(a), expected, total) if len(says) > 1 else []
+    if bounds is None:  # пауз меньше, чем сцен: режем в самом тихом месте около ожидаемой границы
+        rms = _rms10(a); bounds = []
+        for e in expected:
+            i0, i1 = max(0, int((e - 0.4) / 0.01)), min(len(rms), int((e + 0.4) / 0.01)); bounds.append((i0 + int(np.argmin(rms[i0:i1]))) * 0.01 if i1 > i0 else e)
+        log('паузы между сценами не нашлись — режу в самых тихих местах')
+    log('границы сцен:', ', '.join(f'{b:.2f}' for b in bounds), '· ожидались:', ', '.join(f'{e:.2f}' for e in expected))
+    # куски по сценам → тишина по краям убрана, паузы внутри укорочены → склеиваем с ровной паузой между сценами
+    gap = float(os.environ.get('VOICE_LINE_GAP') or 0.34); max_gap = float(os.environ.get('VOICE_GAP') or 0.16)
+    cuts = [0.0] + list(bounds) + [total]; parts, toks_out, t = [], [], 0.0
+    for i in range(len(says)):
+        sg = a[int(cuts[i] * SR):int(cuts[i + 1] * SR)]
+        sg, _ = trim(sg, pre=0.06, post=0.06)
+        if len(sg) > int(0.3 * SR): sg = tighten(sg, max_gap, 1.0, None, gap)
+        d_ = len(sg) / SR
+        if use_wh and wsay[i]:
+            sp_ = os.path.join(work, f'vo_s{i}.wav'); _wav(sp_, sg)
+            hw = whisper_words(sp_, L); tw = align_text(wsay[i], hw, d_) if hw else _prop_times(wsay[i], d_)
+        else: tw = _prop_times(wsay[i], d_)
+        toks_out += [(w, t + max(0.0, min(d_ - 0.05, tt)), idx[i]) for w, tt in zip(wsay[i], tw)]
+        parts.append(sg); t += d_
+        if i < len(says) - 1: parts.append(np.zeros(int(gap * SR))); t += gap
+    a = np.concatenate(parts) if parts else a
+    tempo = float(os.environ.get('VOICE_TEMPO') or 1.04)
+    if len(a) / SR > 52: tempo = max(tempo, min(1.12, len(a) / SR / 48))  # совсем длинно — чуть быстрее, без изменения высоты голоса
+    if tempo > 1.001:
+        tmp, dst = os.path.join(work, 'vo_t0.wav'), os.path.join(work, 'vo_t1.wav'); _wav(tmp, a)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', tmp, '-filter:a', f'atempo={tempo:.3f}', '-ar', str(SR), '-ac', '1', dst], check=True)
+        a = read_wav(dst); toks_out = [(w, tt / tempo, k) for w, tt, k in toks_out]
+    log(f'голос {L}: {len(a) / SR:.1f} с, сцен {len(says)}, темп ×{tempo:.2f}, время слов — {"распознавание" if use_wh else "по длине слов"}')
+    return a, toks_out, len(a) / SR
+
+
 def words_of(say):
     # слова фразы; «4 128», «220 000» — одно слово (группы цифр по три)
     out = []
@@ -1551,37 +1704,9 @@ def make_video(script, L, idx, stamp, mock=False):
     voice = None
     if engine == 'gemini':
         try:
-            p = os.path.join(work, 'vo_all.wav'); wr = lambda path, arr: (lambda w: (w.setnchannels(1), w.setsampwidth(2), w.setframerate(SR), w.writeframes((np.clip(arr, -1, 1) * 32767).astype('<i2').tobytes()), w.close()))(wave.open(path, 'wb'))
-            # голос иногда обрывается на середине текста (модель прочитала половину) — сверяем число услышанных слов и переозвучиваем
-            nw = len([w for sy in says for w in words_of(sy)])
-            for att in range(3):
-                tts_gemini_whole(says, L, p); hw = len(whisper_words(p, L))
-                if hw >= nw * 0.82: break
-                log(f'озвучка неполная: услышано {hw} слов из {nw} — переозвучиваю тем же голосом'); time.sleep(5)
-            else: raise RuntimeError(f'озвучка неполная: {hw} слов из {nw}')
-            a, off = trim(read_wav(p))
-            if script.get('v') in (2, 3):  # без затяжных пауз на запятых и чуть бодрее (VOICE_TEMPO, по умолчанию ×1,1)
-                a = tighten(a, float(os.environ.get('VOICE_GAP') or 0.16), float(os.environ.get('VOICE_TEMPO') or 1.04), work, float(os.environ.get('VOICE_LINE_GAP') or 0.34))
-            wr(p, a)
-            toks = [(w, i) for i, sy in enumerate(says) for w in words_of(sy)]
-            heard = whisper_words(p, L); tm = align_text([w for w, _ in toks], heard, len(a) / SR)
-            # лишняя речь перед первым словом сценария (модель прочитала инструкцию) — вырезаем
-            cut = safe_cut(a, tm[0] if tm else 0.0, heard)
-            if cut > 0:
-                log(f'вырезаю {cut:.2f} с лишней речи в начале'); a = a[int(cut * SR):].copy(); n_ = int(0.01 * SR); a[:n_] *= np.linspace(0, 1, n_); tm = [max(0.0, x_ - cut) for x_ in tm]
-            # после последнего слова у Gemini бывает шум/«жужжание» — обрезаем через 0,3 с после конца речи и плавно гасим
-            le = getattr(whisper_words, 'last_end', None)
-            if le:
-                end = tail_cut(a, le - cut)
-                if end < len(a) / SR: a = a[:int(end * SR)].copy(); log(f'хвост после речи обрезан на {end:.2f} с')
-                n = int(0.06 * SR); a[-n:] *= np.linspace(1, 0, n)
-            if len(a) / SR > 52:  # только если совсем длинно (> 52 с) — чуть ускоряем без изменения высоты голоса (не больше чем на 18%), время слов — так же
-                k = min(1.12, len(a) / SR / 48); tmp = os.path.join(work, 'vo_raw.wav'); wr(tmp, a)
-                subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', tmp, '-filter:a', f'atempo={k:.3f}', '-ar', str(SR), '-ac', '1', p], check=True)
-                a = read_wav(p); tm = [x_ / k for x_ in tm]; log(f'голос ускорен ×{k:.2f}')
+            a, toks_rel, speech = voice_gemini(says, L, work)
             voice = np.concatenate([np.zeros(int(0.3 * SR)), a])
-            tok_scene = [(w, 0.3 + t_, i) for (w, i), t_ in zip(toks, tm)]
-            speech = len(a) / SR
+            tok_scene = [(w, 0.3 + t_, i) for w, t_, i in toks_rel]
         except Exception as e:
             # другой голос (Azure) не берём: ролик с чужим голосом хуже, чем пропущенный язык
             if os.environ.get('VOICE_FALLBACK') == 'azure': log('голос Gemini не получился, беру Azure:', e); engine = 'azure'
@@ -1642,8 +1767,26 @@ def make_video(script, L, idx, stamp, mock=False):
           f'[2:a]volume=0.55[fx];[vo][fx]amix=inputs=2:normalize=0:duration=longest,loudnorm=I=-13:TP=-1.2:LRA=8,apad,atrim=0:{total}[a]')  # голос громче эффектов
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', os.path.join(work, 'v.mp4'), '-i', os.path.join(work, 'voice.wav'), '-i', os.path.join(work, 'sfx.wav'),
                     '-filter_complex', fc, '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', str(SR), '-movflags', '+faststart', final], check=True)
-    log(f'готово {final} · {total:.1f} с · речь {speech:.1f} с · голос {engine}')
+    notes = qc_video(final, outro); make_video.notes = notes
+    log(f'готово {final} · {total:.1f} с · речь {speech:.1f} с · голос {engine}' + (' · ⚠️ ' + '; '.join(notes) if notes else ' · проверка: без стоп-кадров'))
     return final, total
+
+
+# ---------- Проверка готового ролика (13.12): стоп-кадры и длина звука ----------
+def qc_video(path, outro):
+    """Список замечаний (пустой — всё хорошо): картинка стоит дольше 2 с до концовки, звук и видео разной длины."""
+    notes = []
+    try:
+        r = subprocess.run(['ffmpeg', '-hide_banner', '-i', path, '-map', '0:v', '-vf', 'freezedetect=n=0.002:d=2', '-f', 'null', '-'], capture_output=True, text=True, timeout=600)
+        st = [float(x) for x in re.findall(r'freeze_start: ([\d.]+)', r.stderr)]; en = [float(x) for x in re.findall(r'freeze_end: ([\d.]+)', r.stderr)]
+        for i, a_ in enumerate(st):
+            b_ = en[i] if i < len(en) else outro
+            if a_ < outro - 0.5: notes.append(f'стоп-кадр {a_:.1f}–{min(b_, outro):.1f} с')
+        pr = lambda sel: float(subprocess.run(['ffprobe', '-v', 'error', '-select_streams', sel, '-show_entries', 'stream=duration', '-of', 'csv=p=0', path], capture_output=True, text=True).stdout.strip() or 0)
+        dv, da = pr('v:0'), pr('a:0')
+        if dv and da and abs(dv - da) > 0.3: notes.append(f'звук {da:.1f} с, видео {dv:.1f} с')
+    except Exception as e: log('проверка ролика не удалась:', e)
+    return notes
 
 
 # ---------- Telegram: файлом (без сжатия) ----------
@@ -1750,7 +1893,8 @@ def main():
                 try:
                     path, dur = make_video(script, L, n, stamp, mock=a.mock)
                     p = (script.get('post') or {}).get(L) or {}
-                    cap = f'{script["topic"]} · {L.upper()} · {dur:.0f} с\n\n{p.get("caption", "")}\n{p.get("hashtags", "")}\n\nИсточники: {", ".join(src) or "—"}'
+                    qn = getattr(make_video, 'notes', [])
+                    cap = f'{script["topic"]} · {L.upper()} · {dur:.0f} с' + (f'\n⚠️ Проверь: {"; ".join(qn)}' if qn else '') + f'\n\n{p.get("caption", "")}\n{p.get("hashtags", "")}\n\nИсточники: {", ".join(src) or "—"}'
                     tg_send(path, cap); made.append(path)
                 except Exception as e:
                     log(f'ошибка ({L}):', e); tg_text(f'TRAI видео: не получилось собрать {L.upper()} «{script["topic"]}»: {e}')
