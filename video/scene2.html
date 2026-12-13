@@ -611,7 +611,7 @@ function subs(t) {
     const end = nx && nx.w[0][1] - lastW < 1.4 ? nx.w[0][1] - LEAD : lastW + 0.7;
     if (t < st || t >= end) continue;
     x.textBaseline = 'middle'; x.font = '800 62px IN';
-    const sp = 18, maxW = MASC ? 700 : 940, rows = [[]]; let w = 0;
+    const sp = 18, maxW = MASC ? 620 : 940, rows = [[]]; let w = 0;
     s.w.forEach(([wd], i) => { const ww = x.measureText(wd).width + (i === s.key ? 32 : 0); if (w + ww > maxW && rows.at(-1).length) { rows.push([]); w = 0; } rows.at(-1).push({ wd, i, ww }); w += ww + sp; });
     rows.forEach((r, ri) => {
       const rw = r.reduce((q, o) => q + o.ww, 0) + sp * (r.length - 1); let cx = subX(t) - rw / 2; const cy = 1540 + ri * 88;
@@ -687,7 +687,7 @@ function mPos(t) {
   const x0 = MX[prev], x1 = MX[cur], walking = si > 0 && p > 0 && p < 1 && x0 !== x1;
   return { x: x0 + (x1 - x0) * p, p, walking, dir: Math.sign(x1 - x0), side: prev + (cur - prev) * p };
 }
-const subX = t => (MASC ? 645 - 420 * mPos(t).side : W / 2);
+const subX = t => W / 2; // 13.12 (владелец): субтитры стоят на месте по центру, за Слитком не ездят; строки уже, чтобы он не закрывал текст
 const MP = ['talk', 'point', 'wow', 'think', 'happy', 'worry'], MLV = [null, 0, .15, .3, .45, .6, .75, .9], MLID = [0, .55, 1], MIMG = {};
 const mascotWait = !MASC ? Promise.resolve() : import('./mascot/slitok.js').then(({ slitok }) => Promise.all(MP.flatMap(p => MLV.flatMap((m, mi) => MLID.map((l, li) => new Promise(res => {
   const im = new Image(); im.onload = () => { MIMG[`${p}|${mi}|${li}`] = im; res(); }; im.onerror = () => res();
