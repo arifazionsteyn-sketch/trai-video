@@ -1,0 +1,17 @@
+# Снимок данных рынка с сайта (только чтение, ключ сборщика роликов) → ветка data-out. Нужен для проверки агентов на настоящих данных.
+name: data-dump
+on: { workflow_dispatch: { inputs: { site: { description: 'Сайт', default: 'https://trai-agent.com' } } } }
+permissions: { contents: write }
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Данные
+        env: { TG_BOT_TOKEN: '${{ secrets.TG_BOT_TOKEN }}', SITE: '${{ inputs.site }}' }
+        run: |
+          mkdir out && cd out
+          K=$(node -e "console.log(require('crypto').createHmac('sha256',process.env.TG_BOT_TOKEN).update('trai-video-v1').digest('hex'))")
+          for p in market gamma macro; do curl -s -H "x-trai-video: $K" "$SITE/api/data?part=$p" -o $p.json; echo "$p $(wc -c < $p.json)"; done
+          echo '{"git":{"deploymentEnabled":false}}' > vercel.json
+          git init -q -b data-out && git add -A && git -c user.name=trai-bot -c user.email=bot@trai-agent.com commit -qm data
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data-out
