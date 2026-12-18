@@ -1,4 +1,4 @@
-# Видео шапки витрины в 4K: ноутбук целиком (камера как в прежней версии), без слов, бесшовный повтор.
+# Видео шапки витрины в 4K: ноутбук в чёрном титане на чистом чёрном фоне (как фон сайта), без слов, бесшовный повтор.
 # Три языка (ru / en / uz). Запуск: кнопка «Run workflow» или изменить video/hero.json.
 # 1) rec — запись живых разделов сайта; 2) render — кадры 4K рисуются кусками параллельно; 3) join — склейка и три размера для сайта:
 #    4k (3840×2160, 30 к/с), основной (1920×1080, 60 к/с), мобильный (1280×720, 30 к/с) + постер. Итог — ветка hero-out.
@@ -8,6 +8,8 @@ on:
     branches: [main]
     paths: ['video/hero.json']
   workflow_dispatch:
+    inputs:
+      site: { description: 'С какого сайта записывать разделы', default: 'https://trai-gold-git-dev-steyn1.vercel.app' }
 concurrency: { group: hero, cancel-in-progress: true }
 permissions:
   contents: write
@@ -29,6 +31,7 @@ jobs:
       - name: Запись разделов
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          SITE: ${{ inputs.site || 'https://trai-gold-git-dev-steyn1.vercel.app' }}
         run: PROMO_HQ=1 PROMO_STEP=record PROMO_MODE=hero PROMO_LANG=${{ matrix.lang }} NODE_PATH=/tmp/pw/node_modules node video/promo.cjs hero_out
       - uses: actions/upload-artifact@v4
         with:
