@@ -60,14 +60,20 @@ function demoRef() {
     hist: { com: log.map(x => [x.t, x.com]), hits, joins: list.map(x => x.at) }, clicks: hits.length };
 }
 
-async function record(p, name, script) {
+// shots = true: кадры снимками экрана подряд (для 3D-сцен, где screencast почти не присылает кадров)
+async function record(p, name, script, shots = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-')); const frames = [];
-  const cdp = await p.context().newCDPSession(p);
-  cdp.on('Page.screencastFrame', f => { frames.push({ t: f.metadata.timestamp, d: f.data }); cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {}); });
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 786, maxHeight: 1704, everyNthFrame: 1 });
+  let cdp = null, done = false, loop = null;
+  if (shots) loop = (async () => { while (!done) { const t = Date.now() / 1000; const buf = await p.screenshot({ type: 'jpeg', quality: 90 }).catch(() => null); if (buf) frames.push({ t, d: buf.toString('base64') }); } })();
+  else {
+    cdp = await p.context().newCDPSession(p);
+    cdp.on('Page.screencastFrame', f => { frames.push({ t: f.metadata.timestamp, d: f.data }); cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {}); });
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 786, maxHeight: 1704, everyNthFrame: 1 });
+  }
   const t0 = Date.now(); await script(); const rest = LEN - (Date.now() - t0); if (rest > 0) await sleep(rest);
-  await cdp.send('Page.stopScreencast'); await cdp.detach().catch(() => {});
-  if (frames.length < 6) throw new Error(`${name}: мало кадров (${frames.length})`);
+  done = true; if (loop) await loop;
+  if (cdp) { await cdp.send('Page.stopScreencast'); await cdp.detach().catch(() => {}); }
+  if (frames.length < (shots ? 3 : 6)) throw new Error(`${name}: мало кадров (${frames.length})`);
   // кадры приходят, только когда экран меняется: длительность каждого — до следующего кадра, последний тянется до конца ролика
   const list = []; frames.forEach((f, i) => { const fn = path.join(dir, `f${String(i).padStart(5, '0')}.jpg`); fs.writeFileSync(fn, Buffer.from(f.d, 'base64')); const dur = i < frames.length - 1 ? Math.max(0.001, frames[i + 1].t - f.t) : Math.max(0.1, LEN / 1000 - (f.t - frames[0].t)); list.push(`file '${fn}'\nduration ${dur.toFixed(4)}`); });
   list.push(`file '${path.join(dir, `f${String(frames.length - 1).padStart(5, '0')}.jpg`)}'`);
@@ -117,7 +123,7 @@ async function record(p, name, script) {
       tech: [() => go('tech', 7000), async () => { await sleep(500); await pan(p, 620, 3200); }],
       flow: [async () => { await go('flow', 10000); await glide(p, '.fl-dom', 'start', 76, 'instant'); await sleep(900); }, async () => { await sleep(1800); await glide(p, '.fl-tp', 'start', 150); }],
       strange: [() => go('strange', 9000), async () => { await sleep(1500); await pan(p, 380, 2200); }],
-      gamma: [() => go('gamma', 9000), async () => { await sleep(1800); await pan(p, 320, 1800); }],
+      gamma: [() => go('gamma', 9000), async () => { await sleep(1800); await pan(p, 320, 1800); }, true],
       market: [() => go('market', 7000), async () => { await sleep(500); await pan(p, 650, 3300); }],
       watch: [() => go('watch', 7000), async () => { await sleep(800); await pan(p, 500, 3000); }],
       journal: [() => go('journal', 6000), async () => { await sleep(600); await pan(p, 700, 3200); }],
@@ -135,7 +141,7 @@ async function record(p, name, script) {
     for (const c of order) {
       const name = `${c}_${lang}`, sc = S[c];
       if (!sc) { errs.push(`${name}: нет сценария`); continue; }
-      try { await sc[0](); await record(p, name, sc[1]); }
+      try { await sc[0](); await record(p, name, sc[1], !!sc[2]); }
       catch (e) { errs.push(`${name}: ${e.message}`); console.error(name, e.message); }
       // убрать за собой: монитор агента, чат
       await p.keyboard.press('Escape').catch(() => {});
