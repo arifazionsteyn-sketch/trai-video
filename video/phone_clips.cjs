@@ -136,7 +136,7 @@ async function record(p, name, script, shots = false) {
     // живая цена (биржевые потоки) на время «Обзора» отключена: сегодняшняя цена ниже тейка, и сайт пометил бы пример закрытым
     await ctx.routeWebSocket(/gateio|hyperliquid|binance|okx|bybit/i, ws => { if (winMode) ws.close(); else ws.connectToServer(); }).catch(() => {});
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(lang + ': ' + e.message));
-    const open = async () => { await p.goto(SITE + '/#overview', { waitUntil: 'domcontentloaded' }); await sleep(12000);
+    const open = async () => { await p.goto(SITE + '/?r=' + Date.now() + '#overview', { waitUntil: 'domcontentloaded' }); // ?r= — настоящая перезагрузка (переход только по # страницу не перезагружает) await sleep(12000);
       if (await p.evaluate(() => { const e = document.querySelector('#lUser'); return !!(e && e.offsetParent); })) throw new Error('робот не вошёл на сайт'); };
     await open();
     const go = async (v, ms) => { await p.evaluate(v => { location.hash = v; }, v); await sleep(ms); await p.evaluate(() => scrollTo(0, 0)); await sleep(400); };
