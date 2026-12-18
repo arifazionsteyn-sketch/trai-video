@@ -151,8 +151,10 @@ async function record(p, name, script, shots = false) {
           core.S.ai = a; try { localStorage.setItem('trai.lastAI', JSON.stringify(a)); } catch {} core.rerender(); ch.drawChart(); }, A).catch(e => console.error('пример', e.message));
         await sleep(2500);
         await p.evaluate(w => window.__traiChart?.chart.timeScale().setVisibleRange({ from: w.from, to: w.to }), WIN).catch(() => {}); await sleep(1500);
-        const st = await p.evaluate(() => ({ h: document.querySelector('.vs-stamp h3')?.textContent || '', closed: !!document.querySelector('.vs-done') }));
-        if (!/3[\s ,]?748/.test(st.h) || st.closed) throw new Error('на экране не тот анализ: ' + st.h.slice(0, 60) + (st.closed ? ' (закрыт)' : '')); },
+        const st = await p.evaluate(async () => { const R = performance.getEntriesByType('resource').map(e => e.name), f = re => R.find(n => re.test(n)); const core = await import(f(/\/assets\/core\.js/)), lp = await import(f(/\/assets\/livepx\.js/));
+          return { h: document.querySelector('.vs-stamp h3')?.textContent || '', sig: document.querySelector('#sigBar')?.innerText.replace(/\n/g, ' ') || '', closed: JSON.stringify(core.S.ai?.closed || null), re2: core.S.ai?.routeEnd2 || 0, done: core.S.ai?.done, lp: lp.livePrice() }; }).catch(e => ({ err: e.message }));
+        console.log('пример:', JSON.stringify(st));
+        if (!/3[\s ,]?748/.test(st.h || '')) throw new Error('на экране не тот анализ: ' + (st.h || '').slice(0, 60)); },
         async () => { await sleep(700); await pan(p, 520, 2400); }],
       room: [() => go('agents', 8000), async () => { await sleep(1200);
         await p.evaluate(async () => { const u = performance.getEntriesByType('resource').map(e => e.name).find(n => /\/assets\/room\.js/.test(n)); if (u) (await import(u)).focusDesk?.('chief'); }).catch(() => {}); }],
