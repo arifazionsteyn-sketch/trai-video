@@ -8,6 +8,7 @@ const SITE = (process.env.SITE || 'https://trai-gold-git-dev-steyn1.vercel.app')
 const OUT = path.resolve(process.argv[2] || 'clips');
 const CLIPS = (process.env.CLIPS || 'flow,chat,room,news').split(',').filter(Boolean), LANGS = (process.env.LANGS || 'ru,en,uz').split(',').filter(Boolean);
 const LEN = +(process.env.CLIP_SEC || 11) * 1000;
+const POSTER = { chat: 8, flow: 7.5, room: 3, news: 6 };
 const key = crypto.createHmac('sha256', process.env.TG_BOT_TOKEN || '').update('trai-view-v1').digest('hex');
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -28,8 +29,9 @@ async function record(p, name, script) {
   fs.writeFileSync(path.join(dir, 'list.txt'), 'ffconcat version 1.0\n' + list.join('\n'));
   const mp4 = path.join(OUT, name + '.mp4'), jpg = path.join(OUT, name + '.jpg');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'), '-vf', 'fps=30,scale=600:-2:flags=lanczos,format=yuv420p', '-t', String(LEN / 1000), '-c:v', 'libx264', '-preset', 'slow', '-crf', '24', '-profile:v', 'high', '-movflags', '+faststart', '-an', mp4]);
-  // постер — кадр с середины ролика (то, что видно до загрузки видео)
-  const mid = frames[Math.floor(frames.length * 0.55)];
+  // постер — то, что видно до загрузки видео и на боковых телефонах
+  // постер берётся по времени, а не по номеру кадра: в начале ролика кадров больше (всё движется)
+  const at = frames[0].t + (POSTER[name.split('_')[0]] ?? 6), mid = frames.find(f => f.t >= at) || frames[frames.length - 1];
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'pipe:0', '-vf', 'scale=600:-2:flags=lanczos', '-q:v', '4', jpg], { input: Buffer.from(mid.d, 'base64') });
   console.log('ролик', name, frames.length, 'кадров', (fs.statSync(mp4).size / 1024).toFixed(0), 'КБ');
   fs.rmSync(dir, { recursive: true, force: true });
