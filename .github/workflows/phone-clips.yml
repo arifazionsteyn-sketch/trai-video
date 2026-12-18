@@ -6,6 +6,7 @@ on:
     inputs:
       clips: { description: 'Ролики через запятую', default: 'flow,chat,room,news' }
       langs: { description: 'Языки через запятую', default: 'ru,en,uz' }
+      site: { description: 'Сайт (dev или боевой)', default: 'https://trai-gold-git-dev-steyn1.vercel.app' }
 concurrency: { group: phone-clips, cancel-in-progress: true }
 permissions:
   contents: write
@@ -25,6 +26,7 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           CLIPS: ${{ inputs.clips }}
           LANGS: ${{ inputs.langs }}
+          SITE: ${{ inputs.site }}
         run: NODE_PATH=/tmp/pw/node_modules node video/phone_clips.cjs out
       - name: В ветку clips-out
         if: always()

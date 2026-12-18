@@ -11,6 +11,8 @@ const LEN = +(process.env.CLIP_SEC || 11) * 1000;
 const key = crypto.createHmac('sha256', process.env.TG_BOT_TOKEN || '').update('trai-view-v1').digest('hex');
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// плавная прокрутка к блоку (страница сама решает, что прокручивать: окно или раздел)
+const glide = (p, sel, block = 'start') => p.evaluate(([s, b]) => { const e = document.querySelector(s); if (!e) return false; e.scrollIntoView({ behavior: 'smooth', block: b }); return true; }, [sel, block]).catch(() => false);
 
 async function record(p, name, script) {
   const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'clip-')); const frames = [];
@@ -55,11 +57,13 @@ async function record(p, name, script) {
     for (const c of CLIPS) {
       const name = `${c}_${lang}`;
       try {
-        if (c === 'flow') { await go('flow', 12000); await record(p, name, async () => {}); }
-        if (c === 'news') { await go('news', 9000); await record(p, name, async () => {}); }
+        // поток ордеров: цифры сверху, потом стакан и лента сделок, которые бегут в реальном времени
+        if (c === 'flow') { await go('flow', 12000); await record(p, name, async () => { await sleep(2200); await glide(p, '.fl-dom', 'start'); await sleep(4300); await glide(p, '.fl-tp', 'start'); }); }
+        // новости: сводка, потом глобус событий, потом календарь
+        if (c === 'news') { await go('news', 9000); await record(p, name, async () => { await sleep(1800); if (!await glide(p, '#c-globe', 'center')) console.error('news: нет глобуса'); await sleep(5200); await glide(p, '#c-cal', 'start'); }); }
         if (c === 'room') {
           await go('agents', 9000);
-          await record(p, name, async () => { await sleep(3500); // комната, потом вход в компьютер главного аналитика
+          await record(p, name, async () => { await sleep(5600); // комната, потом вход в компьютер главного аналитика
             await p.evaluate(async () => { const u = performance.getEntriesByType('resource').map(e => e.name).find(n => /\/assets\/room\.js/.test(n)); if (u) (await import(u)).focusDesk?.('chief'); }).catch(() => {}); });
           await p.keyboard.press('Escape').catch(() => {}); await p.evaluate(() => document.querySelector('.mon-close, [data-mon-close]')?.click()).catch(() => {});
         }
