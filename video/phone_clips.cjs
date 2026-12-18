@@ -149,7 +149,12 @@ async function record(p, name, script, shots = false) {
     // сценарий каждого раздела: подготовка (до записи) и что происходит в ролике
     const S = {
       // сработавший сигнал: свечи от подхода к уровню до тейка, затем «Вердикт» — «План закрыт по тейку · +55 $»
-      overview: [async () => { winMode = true; await p.evaluate(() => { try { localStorage.removeItem('trai.lastAI'); localStorage.setItem('trai.tf2', '"60"'); localStorage.setItem('trai.mode2', '"an"'); } catch {} }); await open(); await go('overview', 4000);
+      overview: [async () => { winMode = true;
+        // шаблон — настоящий последний анализ сайта (все разделы агентов), поверх — сделка 13.12; кладём его как анализ на этом устройстве
+        const j = await (await fetch(SITE + '/api/predictions?last=1', { headers: { 'x-trai-view': key } })).json().catch(() => null);
+        if (!j?.last?.chief) throw new Error('сайт не отдал последний анализ для шаблона');
+        await p.evaluate(a => { try { localStorage.setItem('trai.lastAI', JSON.stringify(a)); localStorage.setItem('trai.tf2', '"60"'); localStorage.setItem('trai.mode2', '"an"'); } catch {} }, winLast(j.last, lang)); await open(); await go('overview', 4000);
+        const hd = await p.evaluate(() => document.querySelector('.vs-stamp h3')?.textContent || ''); if (!/3[\s ,]?748/.test(hd)) throw new Error('на экране не тот анализ: ' + hd.slice(0, 60));
         const ok = await p.evaluate(() => !!document.querySelector('.vs-done.tp')); if (!ok) throw new Error('пример сигнала не закрылся по тейку');
         await chartRange(p, [WIN.from0, WIN.to0], [WIN.from1, WIN.to1], 0); await sleep(600); },
         async () => { await sleep(400); await chartRange(p, [WIN.from0, WIN.to0], [WIN.from1, WIN.to1], 2300); await sleep(350); await p.click('#sigBar').catch(() => {}); }],
