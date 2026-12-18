@@ -119,13 +119,13 @@ async function record(p, name, script, shots = false) {
       // ролик «Обзор» на примере из истории: без живой цены (биржевые потоки), иначе сегодняшняя цена ниже тейка закрыла бы план
       try { if (localStorage.getItem('trai.clipNoLive') === '1') window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} addEventListener() {} removeEventListener() {} }; } catch {}
       addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'vercel-live-feedback,#vercel-live-feedback{display:none!important}'; document.head.append(s); }); }, lang);
-    let chatReply = null, asUser = false, winMode = false;
+    let chatReply = null, asUser = false, winMode = false, noLive = false;
     await ctx.route('**/*', async rt => {
       const r = rt.request(), u = r.url();
       if (!u.startsWith(SITE)) return rt.continue();
       const json = (o, ms = 0) => sleep(ms).then(() => rt.fulfill({ contentType: 'application/json', body: JSON.stringify(o) }));
       if (u.startsWith(SITE + '/api/chat') && r.method() === 'POST' && chatReply) return json(chatReply, 1200);
-      if (winMode && u.includes('part=tick')) return rt.fulfill({ status: 503, body: '{}' }); // живая цена ниже тейка закрыла бы план — на время ролика без неё
+      if (noLive && u.includes('part=tick')) return rt.fulfill({ status: 503, body: '{}' }); // живая цена ниже тейка закрыла бы план — на время ролика без неё
       if (winMode && u.startsWith(SITE + '/api/predictions') && r.method() === 'GET') { const res = await rt.fetch({ headers: { ...r.headers(), 'x-trai-view': key } }); const j = await res.json().catch(() => null); if (j?.last) j.last = winLast(j.last, lang); return json(j || {}); }
       if (u.startsWith(SITE + '/api/journal') && r.method() === 'GET') return json(JOURNAL);
       if (u.includes('/api/auth') && u.includes('action=ref')) return json(REF);
@@ -134,29 +134,30 @@ async function record(p, name, script, shots = false) {
       return rt.continue({ headers: { ...r.headers(), 'x-trai-view': key, 'x-vercel-skip-toolbar': '1' } });
     });
     // живая цена (биржевые потоки) на время «Обзора» отключена: сегодняшняя цена ниже тейка, и сайт пометил бы пример закрытым
-    await ctx.routeWebSocket(/gateio|hyperliquid|binance|okx|bybit/i, ws => { if (winMode) ws.close(); else ws.connectToServer(); }).catch(() => {});
+    await ctx.routeWebSocket(/gateio|hyperliquid|binance|okx|bybit/i, ws => { if (noLive) ws.close(); else ws.connectToServer(); }).catch(() => {});
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(lang + ': ' + e.message));
     const open = async () => { await p.goto(SITE + '/?r=' + Date.now() + '#overview', { waitUntil: 'domcontentloaded' }); // ?r= — настоящая перезагрузка (переход только по # страницу не перезагружает) await sleep(12000);
       if (await p.evaluate(() => { const e = document.querySelector('#lUser'); return !!(e && e.offsetParent); })) throw new Error('робот не вошёл на сайт'); };
     await open();
+    // 19.12 (владелец): во всех роликах — сработавший сигнал из истории (старый убыточный анализ не мелькает в боковых телефонах).
+    // Шаблон — последний анализ сайта (все разделы агентов), поверх — сделка 13.12; кладём его как анализ на этом устройстве.
+    const tpl = await (await fetch(SITE + '/api/predictions?last=1', { headers: { 'x-trai-view': key } })).json().catch(() => null);
+    if (!tpl?.last?.chief) throw new Error('сайт не отдал последний анализ для шаблона');
+    const A = winLast(tpl.last, lang); winMode = true;
+    const force = () => p.evaluate(async a => { const R = performance.getEntriesByType('resource').map(e => e.name), f = re => R.find(n => re.test(n));
+      const core = await import(f(/\/assets\/core\.js/)), ch = await import(f(/\/assets\/chart\.js/));
+      core.S.ai = a; try { localStorage.setItem('trai.lastAI', JSON.stringify(a)); } catch {} core.rerender(); ch.drawChart(); }, A).catch(e => console.error('пример', e.message));
+    // живая цена отключена только для «Обзора»: сегодняшняя цена ниже тейка, и сайт пометил бы пример закрытым
+    const seed = async nl0 => { noLive = nl0; await p.evaluate(([a, nl]) => { try { localStorage.setItem('trai.lastAI', JSON.stringify(a)); localStorage.setItem('trai.tf2', '"60"'); localStorage.setItem('trai.mode2', '"an"'); if (nl) localStorage.setItem('trai.clipNoLive', '1'); else localStorage.removeItem('trai.clipNoLive'); } catch {} }, [A, nl0]); await open(); await force(); await sleep(2000); };
+    await seed(CLIPS.includes('overview'));
     const go = async (v, ms) => { await p.evaluate(v => { location.hash = v; }, v); await sleep(ms); await p.evaluate(() => scrollTo(0, 0)); await sleep(400); };
     // сценарий каждого раздела: подготовка (до записи) и что происходит в ролике
     const S = {
-      overview: [async () => { winMode = true;
-        const j = await (await fetch(SITE + '/api/predictions?last=1', { headers: { 'x-trai-view': key } })).json().catch(() => null);
-        if (!j?.last?.chief) throw new Error('сайт не отдал последний анализ для шаблона');
-        const A = winLast(j.last, lang);
-        await p.evaluate(a => { try { localStorage.setItem('trai.clipNoLive', '1'); localStorage.setItem('trai.lastAI', JSON.stringify(a)); localStorage.setItem('trai.tf2', '"60"'); localStorage.setItem('trai.mode2', '"an"'); } catch {} }, A); await open(); await go('overview', 4000);
-        // сайт при загрузке мог подтянуть свежий анализ — ставим пример прямо в память сайта и перерисовываем
-        await p.evaluate(async a => { const R = performance.getEntriesByType('resource').map(e => e.name), f = re => R.find(n => re.test(n));
-          const core = await import(f(/\/assets\/core\.js/)), ch = await import(f(/\/assets\/chart\.js/));
-          core.S.ai = a; try { localStorage.setItem('trai.lastAI', JSON.stringify(a)); } catch {} core.rerender(); ch.drawChart(); }, A).catch(e => console.error('пример', e.message));
-        await sleep(2500);
+      overview: [async () => { await go('overview', 4000);
         await p.evaluate(w => window.__traiChart?.chart.timeScale().setVisibleRange({ from: w.from, to: w.to }), WIN).catch(() => {}); await sleep(1500);
-        const st = await p.evaluate(async () => { const R = performance.getEntriesByType('resource').map(e => e.name), f = re => R.find(n => re.test(n)); const core = await import(f(/\/assets\/core\.js/)), lp = await import(f(/\/assets\/livepx\.js/));
-          return { h: document.querySelector('.vs-stamp h3')?.textContent || '', sig: document.querySelector('#sigBar')?.innerText.replace(/\n/g, ' ') || '', closed: JSON.stringify(core.S.ai?.closed || null), re2: core.S.ai?.routeEnd2 || 0, done: core.S.ai?.done, lp: lp.livePrice() }; }).catch(e => ({ err: e.message }));
+        const st = await p.evaluate(() => ({ h: document.querySelector('.vs-stamp h3')?.textContent || '', sig: document.querySelector('#sigBar')?.innerText.replace(/\n/g, ' ') || '' }));
         console.log('пример:', JSON.stringify(st));
-        if (!/3[\s ,]?748/.test(st.h || '')) throw new Error('на экране не тот анализ: ' + (st.h || '').slice(0, 60)); },
+        if (!/3[\s ,]?748/.test(st.h) || /закрыт|closed|yopil/i.test(st.sig)) throw new Error('на экране не тот анализ: ' + st.h.slice(0, 60) + ' · ' + st.sig); },
         async () => { await sleep(700); await pan(p, 520, 2400); }],
       room: [() => go('agents', 8000), async () => { await sleep(1200);
         await p.evaluate(async () => { const u = performance.getEntriesByType('resource').map(e => e.name).find(n => /\/assets\/room\.js/.test(n)); if (u) (await import(u)).focusDesk?.('chief'); }).catch(() => {}); }],
@@ -188,7 +189,7 @@ async function record(p, name, script, shots = false) {
       await p.keyboard.press('Escape').catch(() => {});
       await p.evaluate(() => { document.querySelector('.mon-close, [data-mon-close]')?.click(); document.body.classList.remove('chat-on'); try { localStorage.removeItem('trai.chat'); } catch {} }).catch(() => {});
       chatReply = null;
-      if (winMode) { winMode = false; await p.evaluate(() => { try { localStorage.removeItem('trai.lastAI'); localStorage.removeItem('trai.aiTr'); localStorage.removeItem('trai.clipNoLive'); } catch {} }).catch(() => {}); await open().catch(e => errs.push(`${name}: ${e.message}`)); }
+      if (c === 'overview') await seed(false).catch(e => errs.push(`${name}: ${e.message}`));
     }
     asUser = false;
     await ctx.close();
