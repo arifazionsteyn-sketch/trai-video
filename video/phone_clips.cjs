@@ -116,6 +116,8 @@ async function record(p, name, script, shots = false) {
     const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: UA, locale: { ru: 'ru-RU', en: 'en-US', uz: 'uz-UZ' }[lang] || 'ru-RU', timezoneId: 'Asia/Tashkent' });
     await ctx.addInitScript(l => { try { localStorage.setItem('trai.lang', JSON.stringify(l)); localStorage.setItem('lang', l); localStorage.setItem('lang_src', 'user'); localStorage.setItem('trai.tourDone', '1'); localStorage.setItem('trai.ck', '1'); localStorage.setItem('trai.ck2', '"all"'); localStorage.removeItem('trai.chat'); } catch {}
       // панель Vercel на предпросмотре в ролик не попадает
+      // ролик «Обзор» на примере из истории: без живой цены (биржевые потоки), иначе сегодняшняя цена ниже тейка закрыла бы план
+      try { if (localStorage.getItem('trai.clipNoLive') === '1') window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} addEventListener() {} removeEventListener() {} }; } catch {}
       addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'vercel-live-feedback,#vercel-live-feedback{display:none!important}'; document.head.append(s); }); }, lang);
     let chatReply = null, asUser = false, winMode = false;
     await ctx.route('**/*', async rt => {
@@ -144,7 +146,7 @@ async function record(p, name, script, shots = false) {
         const j = await (await fetch(SITE + '/api/predictions?last=1', { headers: { 'x-trai-view': key } })).json().catch(() => null);
         if (!j?.last?.chief) throw new Error('сайт не отдал последний анализ для шаблона');
         const A = winLast(j.last, lang);
-        await p.evaluate(a => { try { localStorage.setItem('trai.lastAI', JSON.stringify(a)); localStorage.setItem('trai.tf2', '"60"'); localStorage.setItem('trai.mode2', '"an"'); } catch {} }, A); await open(); await go('overview', 4000);
+        await p.evaluate(a => { try { localStorage.setItem('trai.clipNoLive', '1'); localStorage.setItem('trai.lastAI', JSON.stringify(a)); localStorage.setItem('trai.tf2', '"60"'); localStorage.setItem('trai.mode2', '"an"'); } catch {} }, A); await open(); await go('overview', 4000);
         // сайт при загрузке мог подтянуть свежий анализ — ставим пример прямо в память сайта и перерисовываем
         await p.evaluate(async a => { const R = performance.getEntriesByType('resource').map(e => e.name), f = re => R.find(n => re.test(n));
           const core = await import(f(/\/assets\/core\.js/)), ch = await import(f(/\/assets\/chart\.js/));
@@ -186,7 +188,7 @@ async function record(p, name, script, shots = false) {
       await p.keyboard.press('Escape').catch(() => {});
       await p.evaluate(() => { document.querySelector('.mon-close, [data-mon-close]')?.click(); document.body.classList.remove('chat-on'); try { localStorage.removeItem('trai.chat'); } catch {} }).catch(() => {});
       chatReply = null;
-      if (winMode) { winMode = false; await p.evaluate(() => { try { localStorage.removeItem('trai.lastAI'); localStorage.removeItem('trai.aiTr'); } catch {} }).catch(() => {}); await open().catch(e => errs.push(`${name}: ${e.message}`)); }
+      if (winMode) { winMode = false; await p.evaluate(() => { try { localStorage.removeItem('trai.lastAI'); localStorage.removeItem('trai.aiTr'); localStorage.removeItem('trai.clipNoLive'); } catch {} }).catch(() => {}); await open().catch(e => errs.push(`${name}: ${e.message}`)); }
     }
     asUser = false;
     await ctx.close();
