@@ -30,7 +30,10 @@ const pan = (p, dy, ms) => p.evaluate(([dy, ms]) => new Promise(res => {
 // ---------- пример журнала сделок и рефералов (не настоящие данные владельца) ----------
 async function demoJournal() {
   const tmp = path.join(os.tmpdir(), 'jstats.mjs');
-  fs.writeFileSync(tmp, await (await fetch(SITE + '/assets/shared/jstats.js')).text());
+  // файл сайта закрыт входом: берём его как робот-просмотрщик
+  const js = await (await fetch(SITE + '/assets/shared/jstats.js', { headers: { 'x-trai-view': key } })).text();
+  if (!/export function stats/.test(js)) throw new Error('не получилось взять jstats.js с сайта');
+  fs.writeFileSync(tmp, js);
   const { annotate, stats } = await import(tmp);
   const P = 3640, now = Date.now();
   // направление, сдвиг входа от цены, стоп и тейк в пунктах, итог (tp | sl | пункты), лот, по плану, эмоция
