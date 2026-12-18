@@ -123,6 +123,7 @@ async function record(p, name, script, shots = false) {
       if (!u.startsWith(SITE)) return rt.continue();
       const json = (o, ms = 0) => sleep(ms).then(() => rt.fulfill({ contentType: 'application/json', body: JSON.stringify(o) }));
       if (u.startsWith(SITE + '/api/chat') && r.method() === 'POST' && chatReply) return json(chatReply, 1200);
+      if (winMode && u.includes('part=tick')) return rt.fulfill({ status: 503, body: '{}' }); // живая цена ниже тейка закрыла бы план — на время ролика без неё
       if (winMode && u.startsWith(SITE + '/api/predictions') && r.method() === 'GET') { const res = await rt.fetch({ headers: { ...r.headers(), 'x-trai-view': key } }); const j = await res.json().catch(() => null); if (j?.last) j.last = winLast(j.last, lang); return json(j || {}); }
       if (u.startsWith(SITE + '/api/journal') && r.method() === 'GET') return json(JOURNAL);
       if (u.includes('/api/auth') && u.includes('action=ref')) return json(REF);
@@ -130,6 +131,8 @@ async function record(p, name, script, shots = false) {
       if (asUser && u.includes('/api/auth') && u.includes('action=status')) { const res = await rt.fetch({ headers: { ...r.headers(), 'x-trai-view': key } }); const st = await res.json().catch(() => ({})); return json({ ...st, role: 'user' }); }
       return rt.continue({ headers: { ...r.headers(), 'x-trai-view': key, 'x-vercel-skip-toolbar': '1' } });
     });
+    // живая цена (биржевые потоки) на время «Обзора» отключена: сегодняшняя цена ниже тейка, и сайт пометил бы пример закрытым
+    await ctx.routeWebSocket(/gateio|hyperliquid|binance|okx|bybit/i, ws => { if (winMode) ws.close(); else ws.connectToServer(); }).catch(() => {});
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(lang + ': ' + e.message));
     const open = async () => { await p.goto(SITE + '/#overview', { waitUntil: 'domcontentloaded' }); await sleep(12000);
       if (await p.evaluate(() => { const e = document.querySelector('#lUser'); return !!(e && e.offsetParent); })) throw new Error('робот не вошёл на сайт'); };
