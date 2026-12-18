@@ -73,7 +73,7 @@ const WIN_TXT = {
 };
 function winLast(last, lang) {
   if (!last?.chief) return last; const T = WIN_TXT[lang] || WIN_TXT.en, a = JSON.parse(JSON.stringify(last));
-  Object.assign(a, { at: WIN.at, start: WIN.at - 60e3, done: Date.now() + 6 * 3600e3, price: WIN.price, lang, source: 'web', routeAt: { t: 1, px: 0 }, zsnap: null }); delete a.closed; delete a.routeEnd2;
+  Object.assign(a, { at: WIN.at, start: WIN.at - 60e3, done: Date.now() + 6 * 3600e3, price: WIN.price, lang, source: 'web', routeAt: { t: 1797206400, px: WIN.entry }, zsnap: null }); delete a.closed; delete a.routeEnd2;
   Object.assign(a.chief, { decision: 'SELL', confidence: 60, headline: T.h, summary: T.s, forced_setup: null, flip_reason: null, scenarios: [], risks: [], checklist: [],
     best_setup: { direction: 'SELL', type: 'limit', entry: WIN.entry, stop: WIN.stop, tp: WIN.tp, tp1: WIN.tp1, why: T.why } });
   a.entry = { direction: 'SELL', action: 'limit', entry: WIN.entry, stop: WIN.stop, tp: WIN.tp, tp1: WIN.tp1 };
