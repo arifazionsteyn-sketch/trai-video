@@ -1,10 +1,10 @@
-# Ролики для телефонов на витрине: поток ордеров, чат с ИИ, комната агентов, новости (ru/en/uz) → ветка clips-out.
+# Ролики для телефонов на витрине: все разделы сайта, кроме настроек (ru/en/uz), по 5 с → ветка clips-out.
 # Запуск: кнопка «Run workflow» (можно указать, какие ролики и языки).
 name: phone-clips
 on:
   workflow_dispatch:
     inputs:
-      clips: { description: 'Ролики через запятую', default: 'flow,chat,room,news' }
+      clips: { description: 'Ролики через запятую', default: 'overview,room,news,tech,flow,strange,gamma,market,watch,journal,accuracy,ref,chat' }
       langs: { description: 'Языки через запятую', default: 'ru,en,uz' }
       site: { description: 'Сайт (dev или боевой)', default: 'https://trai-gold-git-dev-steyn1.vercel.app' }
 concurrency: { group: phone-clips, cancel-in-progress: true }
@@ -13,7 +13,7 @@ permissions:
 jobs:
   clips:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

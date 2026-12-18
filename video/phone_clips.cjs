@@ -1,37 +1,78 @@
-// Ролики для телефонов на витрине TRAi: настоящие разделы dev-сайта в размере iPhone (393×852, ×2), по ~11 с.
-// Робот-просмотрщик, только чтение. node video/phone_clips.cjs out_dir · CLIPS=flow,chat,room,news · LANGS=ru,en,uz
+// Ролики для телефонов на витрине TRAi: настоящие разделы сайта в размере iPhone (393×852, ×2), короткие (CLIP_SEC, по умолчанию 5 с).
+// Все разделы, кроме настроек: Обзор, Агенты, Новости, Техника, Поток ордеров, Доктор Стрэндж, Гамма 3D, Рынок, Наблюдатель,
+// Журнал, Точность, Рефералы и Чат с ИИ. Самое интересное — в первые 4 секунды (на витрине экран меняется каждые ~4 с).
+// Робот-просмотрщик, только чтение. node video/phone_clips.cjs out_dir · CLIPS=overview,room,... · LANGS=ru,en,uz · SITE=...
 // Кадры снимаются через Chrome DevTools (screencast), склеиваются ffmpeg в mp4 600×1300 + постер jpg.
-// Чат: робот не может отправлять сообщения, поэтому ответ на вопрос — настоящий текст последнего анализа агентов (вывод главного аналитика),
-// подставленный вместо запроса к ИИ.
-const { chromium } = require('playwright'); const crypto = require('crypto'); const fs = require('fs'), path = require('path'); const { execFileSync } = require('child_process');
+// Личные данные владельца на витрину не попадают: журнал сделок и рефералы показываются на примере (подменённые ответы API),
+// чат отвечает настоящим текстом последнего анализа (робот не может отправлять сообщения).
+const { chromium } = require('playwright'); const crypto = require('crypto'); const fs = require('fs'), path = require('path'), os = require('os'); const { execFileSync } = require('child_process');
 const SITE = (process.env.SITE || 'https://trai-gold-git-dev-steyn1.vercel.app').replace(/\/$/, '');
 const OUT = path.resolve(process.argv[2] || 'clips');
-const CLIPS = (process.env.CLIPS || 'flow,chat,room,news').split(',').filter(Boolean), LANGS = (process.env.LANGS || 'ru,en,uz').split(',').filter(Boolean);
-const LEN = +(process.env.CLIP_SEC || 11) * 1000;
-const POSTER = { chat: 8, flow: 7.5, room: 3, news: 6 };
+const ALL = 'overview,room,news,tech,flow,strange,gamma,market,watch,journal,accuracy,ref,chat';
+const CLIPS = (process.env.CLIPS || ALL).split(',').filter(Boolean), LANGS = (process.env.LANGS || 'ru,en,uz').split(',').filter(Boolean);
+const LEN = +(process.env.CLIP_SEC || 5) * 1000;
+// с какой секунды ролика брать постер (его видно до загрузки видео)
+const POSTER = { overview: 3.2, room: 3.6, news: 1.5, tech: 2.8, flow: 1, strange: 2.4, gamma: 2.4, market: 2.8, watch: 2.8, journal: 2.8, accuracy: 2.8, ref: 2.8, chat: 3.8 };
 const key = crypto.createHmac('sha256', process.env.TG_BOT_TOKEN || '').update('trai-view-v1').digest('hex');
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-// плавная прокрутка к блоку (страница сама решает, что прокручивать: окно или раздел)
-const glide = (p, sel, block = 'start', top = 84) => p.evaluate(([s, b, m]) => { const e = [...document.querySelectorAll(s)].find(x => x.offsetParent); if (!e) return false; e.style.scrollMarginTop = m + 'px'; e.scrollIntoView({ behavior: 'smooth', block: b }); return true; }, [sel, block, top]).catch(() => false);
+// плавно прокрутить к блоку (отступ сверху — под шапку сайта)
+const glide = (p, sel, block = 'start', top = 84, behavior = 'smooth') => p.evaluate(([s, b, m, bh]) => { const e = [...document.querySelectorAll(s)].find(x => x.offsetParent); if (!e) return false; e.style.scrollMarginTop = m + 'px'; e.scrollIntoView({ behavior: bh, block: b }); return true; }, [sel, block, top, behavior]).catch(() => false);
+// плавно прокрутить страницу на dy пикселей за ms (ищет, что прокручивается: окно или раздел)
+const pan = (p, dy, ms) => p.evaluate(([dy, ms]) => new Promise(res => {
+  const se = document.scrollingElement; let el = se;
+  if (se.scrollHeight - innerHeight < 60) el = [...document.querySelectorAll('.view, main, section, div')].find(e => { const s = getComputedStyle(e); return /(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 60 && e.offsetParent; }) || se;
+  const y0 = el.scrollTop, t0 = performance.now(), ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const f = now => { const k = Math.min(1, (now - t0) / ms); el.scrollTop = y0 + dy * ease(k); if (k < 1) requestAnimationFrame(f); else res(); };
+  requestAnimationFrame(f);
+}), [dy, ms]).catch(() => {});
+
+// ---------- пример журнала сделок и рефералов (не настоящие данные владельца) ----------
+async function demoJournal() {
+  const tmp = path.join(os.tmpdir(), 'jstats.mjs');
+  fs.writeFileSync(tmp, await (await fetch(SITE + '/assets/shared/jstats.js')).text());
+  const { annotate, stats } = await import(tmp);
+  const P = 3640, now = Date.now();
+  // направление, сдвиг входа от цены, стоп и тейк в пунктах, итог (tp | sl | пункты), лот, по плану, эмоция
+  const T = [['BUY', -42, 14, 28, 'tp', .1, 'plan', 'calm'], ['SELL', -30, 12, 24, 'tp', .1, 'plan', 'confident'], ['BUY', -18, 15, 30, 'sl', .12, 'own', 'fomo'],
+    ['SELL', -25, 10, 20, 'tp', .1, 'plan', 'calm'], ['BUY', -8, 12, 24, 9, .1, 'plan', 'calm'], ['BUY', 4, 14, 28, 'sl', .15, 'against', 'revenge'],
+    ['SELL', 12, 12, 30, 'tp', .1, 'plan', 'confident'], ['SELL', 6, 11, 22, 'tp', .08, 'plan', 'calm'], ['BUY', -6, 13, 26, 'sl', .1, 'own', 'greed'],
+    ['SELL', 2, 12, 24, 'tp', .1, 'plan', 'calm'], ['BUY', -14, 15, 30, 'tp', .1, 'plan', 'confident'], ['SELL', 9, 12, 24, -4, .1, 'plan', 'tired']];
+  const trades = T.map(([dir, off, sp, tp, res, lot, plan, emotion], i) => {
+    const s = dir === 'BUY' ? 1 : -1, entry = P + off, t = { id: 'demo' + i, at: now - (12 - i) * 0.9 * 864e5 - (i % 3) * 3 * 3600e3, dir, entry, stop: entry - s * sp, tp: entry + s * tp, lot, plan, emotion };
+    t.exit = res === 'tp' ? t.tp : res === 'sl' ? t.stop : entry + s * res; return t;
+  });
+  trades.push({ id: 'demo12', at: now - 3 * 3600e3, dir: 'SELL', entry: P + 4, stop: P + 16, tp: P - 20, lot: .1, plan: 'plan', emotion: 'calm' });
+  return { trades: annotate(trades, 100).reverse(), stats: stats(trades, 100), review: null, settings: { balance: 5000, risk: 1 }, draft: null, closed: [] };
+}
+function demoRef() {
+  const now = Date.now(), day = 864e5, names = ['Ал***р', 'Ди***а', 'Ти***р', 'Ма***а', 'Ру***н', 'Се***а', 'Жа***р', 'Ка***а', 'Ба***р', 'Ни***а'];
+  const list = names.map((name, i) => ({ name, at: now - (i * 2.6 + 1) * day, st: i % 3 === 0 ? 'paid' : i % 3 === 1 ? 'tg' : 'new' }));
+  const log = [0, 1, 3, 4, 6, 7, 9].map((i, k) => ({ t: now - (i * 3.1 + 1) * day, who: names[i], usd: k % 2 ? 69.9 : 34.9, rate: 15, com: k % 2 ? 10.49 : 5.24, rev: 0, hold: k < 2 ? 1 : 0 }));
+  const hits = Array.from({ length: 140 }, (_, i) => now - ((i * 7919) % 30) * day - (i % 24) * 3600e3).sort((a, b) => b - a);
+  return { code: 'GOLD7K2Q', link: SITE + '/?ref=GOLD7K2Q', bot_link: '', tiers: [{ from: 0, rate: 10, need_buyers: 0 }, { from: 50, rate: 15, need_buyers: 5 }, { from: 150, rate: 20, need_buyers: 15 }, { from: 500, rate: 25, need_buyers: 50 }],
+    cur: 1, rate: 15, invited: 63, registered: 63, buyers: 9, months: 12, next: { from: 150, rate: 20, need_buyers: 15, left: 87, left_buyers: 6 },
+    earn: 412.6, out: 150, balance: 214.1, pending: 48.5, freeze_days: 14, min_payout: 50, req: null,
+    gift: { need_invited: 3, need_buyers: 1, days: 30, done: true, ready: false }, by: false, can_enter: false, list, log,
+    hist: { com: log.map(x => [x.t, x.com]), hits, joins: list.map(x => x.at) }, clicks: hits.length };
+}
 
 async function record(p, name, script) {
-  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'clip-')); const frames = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-')); const frames = [];
   const cdp = await p.context().newCDPSession(p);
   cdp.on('Page.screencastFrame', f => { frames.push({ t: f.metadata.timestamp, d: f.data }); cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {}); });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 786, maxHeight: 1704, everyNthFrame: 1 });
   const t0 = Date.now(); await script(); const rest = LEN - (Date.now() - t0); if (rest > 0) await sleep(rest);
   await cdp.send('Page.stopScreencast'); await cdp.detach().catch(() => {});
-  if (frames.length < 10) throw new Error(`${name}: мало кадров (${frames.length})`);
-  // кадры приходят, только когда экран меняется: длительность каждого — до следующего кадра
+  if (frames.length < 6) throw new Error(`${name}: мало кадров (${frames.length})`);
+  // кадры приходят, только когда экран меняется: длительность каждого — до следующего кадра, последний тянется до конца ролика
   const list = []; frames.forEach((f, i) => { const fn = path.join(dir, `f${String(i).padStart(5, '0')}.jpg`); fs.writeFileSync(fn, Buffer.from(f.d, 'base64')); const dur = i < frames.length - 1 ? Math.max(0.001, frames[i + 1].t - f.t) : Math.max(0.1, LEN / 1000 - (f.t - frames[0].t)); list.push(`file '${fn}'\nduration ${dur.toFixed(4)}`); });
   list.push(`file '${path.join(dir, `f${String(frames.length - 1).padStart(5, '0')}.jpg`)}'`);
   fs.writeFileSync(path.join(dir, 'list.txt'), 'ffconcat version 1.0\n' + list.join('\n'));
   const mp4 = path.join(OUT, name + '.mp4'), jpg = path.join(OUT, name + '.jpg');
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'), '-vf', 'fps=30,scale=600:-2:flags=lanczos,format=yuv420p', '-t', String(LEN / 1000), '-c:v', 'libx264', '-preset', 'slow', '-crf', '24', '-profile:v', 'high', '-movflags', '+faststart', '-an', mp4]);
-  // постер — то, что видно до загрузки видео и на боковых телефонах
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'), '-vf', 'fps=30,scale=600:-2:flags=lanczos,format=yuv420p', '-t', String(LEN / 1000), '-c:v', 'libx264', '-preset', 'slow', '-crf', '25', '-profile:v', 'high', '-movflags', '+faststart', '-an', mp4]);
   // постер берётся по времени, а не по номеру кадра: в начале ролика кадров больше (всё движется)
-  const at = frames[0].t + (POSTER[name.split('_')[0]] ?? 6), mid = frames.find(f => f.t >= at) || frames[frames.length - 1];
+  const at = frames[0].t + (POSTER[name.split('_')[0]] ?? 3), mid = frames.find(f => f.t >= at) || frames[frames.length - 1];
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'pipe:0', '-vf', 'scale=600:-2:flags=lanczos', '-q:v', '4', jpg], { input: Buffer.from(mid.d, 'base64') });
   console.log('ролик', name, frames.length, 'кадров', (fs.statSync(mp4).size / 1024).toFixed(0), 'КБ');
   fs.rmSync(dir, { recursive: true, force: true });
@@ -39,49 +80,66 @@ async function record(p, name, script) {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const b = await chromium.launch({ executablePath: fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined, args: ['--no-sandbox'] });
+  const JOURNAL = await demoJournal(), REF = demoRef();
+  const b = await chromium.launch({ executablePath: fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined, args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const errs = [];
   for (const lang of LANGS) {
     const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: UA, locale: { ru: 'ru-RU', en: 'en-US', uz: 'uz-UZ' }[lang] || 'ru-RU', timezoneId: 'Asia/Tashkent' });
     await ctx.addInitScript(l => { try { localStorage.setItem('trai.lang', JSON.stringify(l)); localStorage.setItem('lang', l); localStorage.setItem('lang_src', 'user'); localStorage.setItem('trai.tourDone', '1'); localStorage.setItem('trai.ck', '1'); localStorage.setItem('trai.ck2', '"all"'); localStorage.removeItem('trai.chat'); } catch {}
       // панель Vercel на предпросмотре в ролик не попадает
       addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'vercel-live-feedback,#vercel-live-feedback{display:none!important}'; document.head.append(s); }); }, lang);
-    let chatReply = null;
+    let chatReply = null, asUser = false;
     await ctx.route('**/*', async rt => {
       const r = rt.request(), u = r.url();
-      if (u.startsWith(SITE + '/api/chat') && r.method() === 'POST' && chatReply) { await sleep(2300); return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(chatReply) }); }
-      return u.startsWith(SITE) ? rt.continue({ headers: { ...r.headers(), 'x-trai-view': key, 'x-vercel-skip-toolbar': '1' } }) : rt.continue();
+      if (!u.startsWith(SITE)) return rt.continue();
+      const json = (o, ms = 0) => sleep(ms).then(() => rt.fulfill({ contentType: 'application/json', body: JSON.stringify(o) }));
+      if (u.startsWith(SITE + '/api/chat') && r.method() === 'POST' && chatReply) return json(chatReply, 1200);
+      if (u.startsWith(SITE + '/api/journal') && r.method() === 'GET') return json(JOURNAL);
+      if (u.includes('/api/auth') && u.includes('action=ref')) return json(REF);
+      // рефералы видны только обычному пользователю: на время этого ролика показываем страницу как у пользователя
+      if (asUser && u.includes('/api/auth') && u.includes('action=status')) { const res = await rt.fetch({ headers: { ...r.headers(), 'x-trai-view': key } }); const st = await res.json().catch(() => ({})); return json({ ...st, role: 'user' }); }
+      return rt.continue({ headers: { ...r.headers(), 'x-trai-view': key, 'x-vercel-skip-toolbar': '1' } });
     });
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(lang + ': ' + e.message));
-    await p.goto(SITE + '/#overview', { waitUntil: 'domcontentloaded' }); await sleep(14000);
-    if (await p.evaluate(() => { const e = document.querySelector('#lUser'); return !!(e && e.offsetParent); })) throw new Error('робот не вошёл на сайт');
-    const go = async (v, ms) => { await p.evaluate(v => { location.hash = v; }, v); await sleep(ms); await p.evaluate(() => scrollTo(0, 0)); await sleep(500); };
-    for (const c of CLIPS) {
-      const name = `${c}_${lang}`;
-      try {
-        // поток ордеров: цифры сверху, потом стакан и лента сделок, которые бегут в реальном времени
-        if (c === 'flow') { await go('flow', 12000); await record(p, name, async () => { await sleep(2000); await glide(p, '.fl-dom', 'start', 76); await sleep(4400); await glide(p, '.fl-tp', 'start', 150); }); }
-        // новости: сводка, потом глобус событий, потом календарь
-        if (c === 'news') { await go('news', 9000); await record(p, name, async () => { await sleep(1800); if (!await glide(p, '#c-globe', 'center')) console.error('news: нет глобуса'); }); }
-        if (c === 'room') {
-          await go('agents', 9000);
-          await record(p, name, async () => { await sleep(5600); // комната, потом вход в компьютер главного аналитика
-            await p.evaluate(async () => { const u = performance.getEntriesByType('resource').map(e => e.name).find(n => /\/assets\/room\.js/.test(n)); if (u) (await import(u)).focusDesk?.('chief'); }).catch(() => {}); });
-          await p.keyboard.press('Escape').catch(() => {}); await p.evaluate(() => document.querySelector('.mon-close, [data-mon-close]')?.click()).catch(() => {});
-        }
-        if (c === 'chat') {
-          await go('overview', 6000);
-          const sum = await p.evaluate(() => { const t = document.querySelector('.vs-sum')?.textContent?.trim(); const h = document.querySelector('.vs-stamp h3')?.textContent?.trim(); return t ? (h ? `**${h}**\n\n${t}` : t) : null; });
-          if (!sum) throw new Error('нет текста анализа для ответа в чате');
-          chatReply = { reply: sum, suggest: [] };
-          await p.evaluate(() => { try { localStorage.removeItem('trai.chat'); } catch {} });
-          await record(p, name, async () => {
-            await sleep(700); await p.click('#chatBtn').catch(() => {}); await sleep(1400);
-            await p.click('.ch-card').catch(() => {}); });
-          await p.evaluate(() => { document.body.classList.remove('chat-on'); try { localStorage.removeItem('trai.chat'); } catch {} }); chatReply = null;
-        }
-      } catch (e) { errs.push(`${name}: ${e.message}`); console.error(name, e.message); }
+    const open = async () => { await p.goto(SITE + '/#overview', { waitUntil: 'domcontentloaded' }); await sleep(12000);
+      if (await p.evaluate(() => { const e = document.querySelector('#lUser'); return !!(e && e.offsetParent); })) throw new Error('робот не вошёл на сайт'); };
+    await open();
+    const go = async (v, ms) => { await p.evaluate(v => { location.hash = v; }, v); await sleep(ms); await p.evaluate(() => scrollTo(0, 0)); await sleep(400); };
+    // сценарий каждого раздела: подготовка (до записи) и что происходит в ролике
+    const S = {
+      overview: [() => go('overview', 6000), async () => { await sleep(700); await pan(p, 520, 2400); }],
+      room: [() => go('agents', 8000), async () => { await sleep(1200);
+        await p.evaluate(async () => { const u = performance.getEntriesByType('resource').map(e => e.name).find(n => /\/assets\/room\.js/.test(n)); if (u) (await import(u)).focusDesk?.('chief'); }).catch(() => {}); }],
+      news: [async () => { await go('news', 8000); await glide(p, '#c-globe', 'center', 84, 'instant'); await sleep(900); }, async () => { await sleep(2600); await pan(p, 240, 1200); }],
+      tech: [() => go('tech', 7000), async () => { await sleep(500); await pan(p, 620, 3200); }],
+      flow: [async () => { await go('flow', 10000); await glide(p, '.fl-dom', 'start', 76, 'instant'); await sleep(900); }, async () => { await sleep(1800); await glide(p, '.fl-tp', 'start', 150); }],
+      strange: [() => go('strange', 9000), async () => { await sleep(1500); await pan(p, 380, 2200); }],
+      gamma: [() => go('gamma', 9000), async () => { await sleep(1800); await pan(p, 320, 1800); }],
+      market: [() => go('market', 7000), async () => { await sleep(500); await pan(p, 650, 3300); }],
+      watch: [() => go('watch', 7000), async () => { await sleep(800); await pan(p, 500, 3000); }],
+      journal: [() => go('journal', 6000), async () => { await sleep(600); await pan(p, 700, 3200); }],
+      accuracy: [() => go('accuracy', 7000), async () => { await sleep(600); await pan(p, 650, 3200); }],
+      ref: [async () => { asUser = true; await open(); await go('ref', 6000); }, async () => { await sleep(600); await pan(p, 620, 3200); }],
+      chat: [async () => {
+        await go('overview', 4000);
+        const sum = await p.evaluate(() => { const t = document.querySelector('.vs-sum')?.textContent?.trim(); const h = document.querySelector('.vs-stamp h3')?.textContent?.trim(); return t ? (h ? `**${h}**\n\n${t}` : t) : null; });
+        if (!sum) throw new Error('нет текста анализа для ответа в чате');
+        chatReply = { reply: sum, suggest: [] }; await p.evaluate(() => { try { localStorage.removeItem('trai.chat'); } catch {} });
+      }, async () => { await sleep(200); await p.click('#chatBtn').catch(() => {}); await sleep(700); await p.click('.ch-card').catch(() => {}); }],
+    };
+    // рефералы снимаются последними: для них страница открывается как у пользователя
+    const order = CLIPS.filter(c => c !== 'ref').concat(CLIPS.includes('ref') ? ['ref'] : []);
+    for (const c of order) {
+      const name = `${c}_${lang}`, sc = S[c];
+      if (!sc) { errs.push(`${name}: нет сценария`); continue; }
+      try { await sc[0](); await record(p, name, sc[1]); }
+      catch (e) { errs.push(`${name}: ${e.message}`); console.error(name, e.message); }
+      // убрать за собой: монитор агента, чат
+      await p.keyboard.press('Escape').catch(() => {});
+      await p.evaluate(() => { document.querySelector('.mon-close, [data-mon-close]')?.click(); document.body.classList.remove('chat-on'); try { localStorage.removeItem('trai.chat'); } catch {} }).catch(() => {});
+      chatReply = null;
     }
+    asUser = false;
     await ctx.close();
   }
   fs.writeFileSync(path.join(OUT, 'errors.txt'), errs.join('\n') || 'нет ошибок');
