@@ -123,7 +123,7 @@ async function record(p, name, script, shots = false) {
       tech: [() => go('tech', 7000), async () => { await sleep(500); await pan(p, 620, 3200); }],
       flow: [async () => { await go('flow', 10000); await glide(p, '.fl-dom', 'start', 76, 'instant'); await sleep(900); }, async () => { await sleep(1800); await glide(p, '.fl-tp', 'start', 150); }],
       strange: [() => go('strange', 9000), async () => { await sleep(1500); await pan(p, 380, 2200); }],
-      gamma: [() => go('gamma', 9000), async () => { await sleep(1800); await pan(p, 320, 1800); }, true],
+      gamma: [async () => { await go('gamma', 9000); await p.evaluate(() => { scrollTo(0, 0); document.scrollingElement.scrollTop = 0; }); await sleep(1200); }, async () => { await sleep(1800); await pan(p, 320, 1800); }, true],
       market: [() => go('market', 7000), async () => { await sleep(500); await pan(p, 650, 3300); }],
       watch: [() => go('watch', 7000), async () => { await sleep(800); await pan(p, 500, 3000); }],
       journal: [() => go('journal', 6000), async () => { await sleep(600); await pan(p, 700, 3200); }],
